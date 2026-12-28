@@ -44,11 +44,11 @@ Works alongside **[Blur my Shell](https://github.com/aunetx/blur-my-shell)** wit
 
 ## Interaction
 
-- **Drag anywhere** on a widget (including headers, titles, or text) to move it smoothly.
-- **Snap guides & drop preview** align edges, centers, and uniform gaps with hysteresis so dragging never feels sticky.
-- **Zero overlaps** — dropping a card on another smoothly slides neighbors aside; adding a widget picks an open slot; removing one compacts the gap.
-- **One-click Tidy Up** packs visible widgets into a balanced grid.
-- **Right-click menu** gives instant access to Style, Tidy Up, Arrange Mode, Lock Positions, Refresh, Reset Layout, and Settings.
+- **Arrange Mode** shows the subtle desktop slot grid and a compact **▲ ▼ ◄ ►** D-pad in the center of each widget.
+- **Move freely into empty space** — form a corner triangle, L-shape, bottom bar, or right-hand sidebar anywhere on your grid.
+- **Smart collision handling** — moving onto an occupied slot cleanly swaps or nudges neighbors so widgets never overlap.
+- **One-click Tidy Up** packs visible widgets neatly back into the top-left grid.
+- **Right-click menu** gives quick access to Style, Arrange Widgets, Tidy Up, Refresh, Reset Layout, and Settings.
 
 ## Install
 

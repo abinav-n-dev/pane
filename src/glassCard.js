@@ -50,18 +50,6 @@ function drawRoundedRectPath(cr, x, y, w, h, r) {
     cr.closePath();
 }
 
-function isEditableTextActor(actor) {
-    let cur = actor;
-    while (cur) {
-        if (cur instanceof Clutter.Text && cur.editable)
-            return true;
-        if (cur instanceof St.Entry)
-            return true;
-        cur = cur.get_parent?.() ?? null;
-    }
-    return false;
-}
-
 export const GlassCard = GObject.registerClass({
     GTypeName: 'PaneGlassCard',
 }, class GlassCard extends St.Widget {
@@ -74,16 +62,12 @@ export const GlassCard = GObject.registerClass({
         y,
         settings,
         backdropManager,
-        onDragSnap,
-        onDragDrop,
-        onDragCancel,
         onMoveDirection,
         onAutoSpace,
         onToggleAdjust,
         onRefresh,
         onOpenPrefs,
         onResetLayout,
-        onToggleLock,
         compactPadding = false,
     }) {
         super._init({
@@ -108,40 +92,25 @@ export const GlassCard = GObject.registerClass({
         this._targetY = Math.round(y);
         this._settings = settings;
         this._backdropManager = backdropManager;
-        this._onDragSnap = onDragSnap;
-        this._onDragDrop = onDragDrop;
-        this._onDragCancel = onDragCancel;
         this._onMoveDirection = onMoveDirection;
         this._onAutoSpace = onAutoSpace;
         this._onToggleAdjust = onToggleAdjust;
         this._onRefresh = onRefresh;
         this._onOpenPrefs = onOpenPrefs;
         this._onResetLayout = onResetLayout;
-        this._onToggleLock = onToggleLock;
         this._destroyed = false;
 
         this._customSurfacePainter = null;
-        this._grab = null;
-        this._dragging = false;
-        this._dragMoved = false;
-        this._dragStartX = 0;
-        this._dragStartY = 0;
-        this._dragOriginX = 0;
-        this._dragOriginY = 0;
-        this._lastSnapState = null;
-        this._capturedSignalId = 0;
         this._cardCaptureId = 0;
         this._menu = null;
         this._menuManager = null;
         this._styleItems = new Map();
         this._lastBackdropX = Math.round(x);
         this._lastBackdropY = Math.round(y);
-        this._pendingDragPos = null;
-        this._dragTickId = 0;
         this._entranceIdleId = 0;
         this._arrowButtons = {};
 
-        // 1. Soft Gaussian-feathered drop shadow with interior cutout (never darkens glass!)
+        // 1. Soft Gaussian-feathered drop shadow with interior cutout
         this._shadowArea = new St.DrawingArea({
             x: -SHADOW_PAD,
             y: -SHADOW_PAD,
@@ -193,21 +162,25 @@ export const GlassCard = GObject.registerClass({
         });
         this.add_child(this.bodyBox);
 
-        // 4b. Mobile-style directional arrow controls (shown cleanly in Arrange Mode)
-        this._buildArrowOverlay(width, height);
+        // 5. Sleek centered mobile-style D-pad (only visible in Arrange Mode!)
+        this._buildDpadOverlay(width, height);
 
-        // Sync blurred backdrop ONCE per integer coordinate change during animations
+        // Sync blurred backdrop once per integer coordinate change during animations
         this._posXId = this.connect('notify::x', () => this.updateBackdropOffset());
         this._posYId = this.connect('notify::y', () => this.updateBackdropOffset());
 
-        // 5. Right-click menu
+        // 6. Right-click context menu (no drag-and-drop!)
         this._setupMenu();
-
-        // 6. Capture-phase drag & right-click
-        this._cardCaptureId = this.connect('captured-event', (_actor, event) => this._onCardCapturedEvent(event));
-        this._unmapId = this.connect('notify::mapped', () => {
-            if (!this.mapped)
-                this._endDragCapture();
+        this._cardCaptureId = this.connect('captured-event', (_actor, event) => {
+            if (this._destroyed)
+                return Clutter.EVENT_PROPAGATE;
+            if (event.type() === Clutter.EventType.BUTTON_PRESS &&
+                event.get_button() === Clutter.BUTTON_SECONDARY) {
+                this._syncMenuState();
+                this._menu?.toggle();
+                return Clutter.EVENT_STOP;
+            }
+            return Clutter.EVENT_PROPAGATE;
         });
 
         this.syncGlassAppearance();
@@ -247,56 +220,87 @@ export const GlassCard = GObject.registerClass({
         this._shadowArea?.queue_repaint();
     }
 
-    _buildArrowOverlay(width, height) {
-        this._arrowOverlay = new St.Widget({
+    _makeArrowBtn(dir, icon) {
+        const btn = new St.Button({
+            style_class: 'pane-arrow-btn',
+            reactive: true,
+            can_focus: false,
+            width: 26,
+            height: 26,
+            child: new St.Icon({
+                icon_name: icon,
+                icon_size: 13,
+            }),
+        });
+        btn.connect('clicked', () => {
+            if (!this._destroyed && btn.reactive)
+                this._onMoveDirection?.(this._widgetId, dir);
+        });
+        this._arrowButtons[dir] = btn;
+        return btn;
+    }
+
+    _buildDpadOverlay(width, height) {
+        this._arrowOverlay = new St.Bin({
+            style_class: 'pane-dpad-backdrop',
             x: 0,
             y: 0,
             width,
             height,
             reactive: false,
             visible: false,
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
         });
 
-        const defs = [
-            { dir: 'up', icon: 'go-up-symbolic' },
-            { dir: 'down', icon: 'go-down-symbolic' },
-            { dir: 'left', icon: 'go-previous-symbolic' },
-            { dir: 'right', icon: 'go-next-symbolic' },
-        ];
-
-        for (const { dir, icon } of defs) {
-            const btn = new St.Button({
-                style_class: 'pane-arrow-btn',
+        // For short wide widgets (like Quick Search pill), lay arrows horizontally
+        if (height < 88) {
+            const row = new St.BoxLayout({
+                orientation: Clutter.Orientation.HORIZONTAL,
+                style_class: 'pane-dpad-pill',
                 reactive: true,
-                can_focus: false,
-                width: 24,
-                height: 24,
-                child: new St.Icon({
-                    icon_name: icon,
-                    icon_size: 13,
-                }),
+                y_align: Clutter.ActorAlign.CENTER,
             });
-            btn.connect('clicked', () => {
-                if (!this._destroyed && btn.reactive)
-                    this._onMoveDirection?.(this._widgetId, dir);
+            row.add_child(this._makeArrowBtn('left', 'go-previous-symbolic'));
+            row.add_child(this._makeArrowBtn('up', 'go-up-symbolic'));
+            row.add_child(this._makeArrowBtn('down', 'go-down-symbolic'));
+            row.add_child(this._makeArrowBtn('right', 'go-next-symbolic'));
+            this._arrowOverlay.set_child(row);
+        } else {
+            const dpad = new St.BoxLayout({
+                orientation: Clutter.Orientation.VERTICAL,
+                style_class: 'pane-dpad-pill',
+                reactive: true,
+                x_align: Clutter.ActorAlign.CENTER,
+                y_align: Clutter.ActorAlign.CENTER,
             });
-            this._arrowButtons[dir] = btn;
-            this._arrowOverlay.add_child(btn);
+            const topRow = new St.BoxLayout({
+                orientation: Clutter.Orientation.HORIZONTAL,
+                x_align: Clutter.ActorAlign.CENTER,
+            });
+            topRow.add_child(this._makeArrowBtn('up', 'go-up-symbolic'));
+
+            const midRow = new St.BoxLayout({
+                orientation: Clutter.Orientation.HORIZONTAL,
+                x_align: Clutter.ActorAlign.CENTER,
+                style: 'spacing: 24px;',
+            });
+            midRow.add_child(this._makeArrowBtn('left', 'go-previous-symbolic'));
+            midRow.add_child(this._makeArrowBtn('right', 'go-next-symbolic'));
+
+            const botRow = new St.BoxLayout({
+                orientation: Clutter.Orientation.HORIZONTAL,
+                x_align: Clutter.ActorAlign.CENTER,
+            });
+            botRow.add_child(this._makeArrowBtn('down', 'go-down-symbolic'));
+
+            dpad.add_child(topRow);
+            dpad.add_child(midRow);
+            dpad.add_child(botRow);
+            this._arrowOverlay.set_child(dpad);
         }
 
-        this._layoutArrowButtons(width, height);
         this.add_child(this._arrowOverlay);
-    }
-
-    _layoutArrowButtons(width, height) {
-        const size = 24;
-        const pad = 6;
-        const cx = Math.round((width - size) / 2);
-        const cy = Math.round((height - size) / 2);
-        this._arrowButtons.up?.set_position(cx, pad);
-        this._arrowButtons.down?.set_position(cx, Math.max(pad, height - size - pad));
-        this._arrowButtons.left?.set_position(pad, cy);
-        this._arrowButtons.right?.set_position(Math.max(pad, width - size - pad), cy);
     }
 
     syncArrowAvailability(dirs) {
@@ -305,7 +309,7 @@ export const GlassCard = GObject.registerClass({
             if (!btn) continue;
             const enabled = Boolean(dirs?.[dir]);
             btn.reactive = enabled;
-            btn.opacity = enabled ? 255 : 64;
+            btn.opacity = enabled ? 255 : 58;
         }
     }
 
@@ -317,7 +321,6 @@ export const GlassCard = GObject.registerClass({
             GLib.source_remove(this._entranceIdleId);
             this._entranceIdleId = 0;
         }
-        // Defer one idle tick so stage allocation completes before easing (no stage-view warnings)
         this._entranceIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
             this._entranceIdleId = 0;
             if (this._destroyed)
@@ -325,7 +328,7 @@ export const GlassCard = GObject.registerClass({
             this.remove_all_transitions();
             this.ease({
                 opacity: 255,
-                duration: 260,
+                duration: 240,
                 mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
             });
             return GLib.SOURCE_REMOVE;
@@ -337,19 +340,16 @@ export const GlassCard = GObject.registerClass({
             onComplete?.();
             return;
         }
-        this._endDragCapture();
         this.remove_all_transitions();
         this.ease({
             opacity: 0,
-            scale_x: 0.92,
-            scale_y: 0.92,
             duration: 160,
             mode: Clutter.AnimationMode.EASE_IN_QUAD,
             onComplete: () => onComplete?.(),
         });
     }
 
-    animateTo(x, y, { spring = false, duration = 200 } = {}) {
+    animateTo(x, y, { spring = false, duration = 220 } = {}) {
         if (this._destroyed)
             return;
         const rx = Math.round(x);
@@ -404,21 +404,15 @@ export const GlassCard = GObject.registerClass({
         this._menu.addMenuItem(styleSub);
         this._menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
-        const tidyItem = new PopupMenu.PopupMenuItem('Tidy Up Widgets');
-        tidyItem.connect('activate', () => this._onAutoSpace?.());
-        this._menu.addMenuItem(tidyItem);
-
         this._adjustItem = new PopupMenu.PopupMenuItem(
-            this._settings.get_boolean('adjust-mode') ? 'Done Arranging' : 'Arrange Mode'
+            this._settings.get_boolean('adjust-mode') ? 'Done Arranging' : 'Arrange Widgets'
         );
         this._adjustItem.connect('activate', () => this._onToggleAdjust?.());
         this._menu.addMenuItem(this._adjustItem);
 
-        this._lockItem = new PopupMenu.PopupMenuItem(
-            this._settings.get_boolean('positions-locked') ? 'Unlock Positions' : 'Lock Positions'
-        );
-        this._lockItem.connect('activate', () => this._onToggleLock?.());
-        this._menu.addMenuItem(this._lockItem);
+        const tidyItem = new PopupMenu.PopupMenuItem('Tidy Up Widgets');
+        tidyItem.connect('activate', () => this._onAutoSpace?.());
+        this._menu.addMenuItem(tidyItem);
 
         if (this._onRefresh) {
             const refreshItem = new PopupMenu.PopupMenuItem('Refresh');
@@ -443,19 +437,11 @@ export const GlassCard = GObject.registerClass({
         for (const [id, item] of this._styleItems.entries()) {
             item.setOrnament(id === activePreset ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NONE);
         }
-        this._lockItem?.label.set_text(
-            this._settings.get_boolean('positions-locked') ? 'Unlock Positions' : 'Lock Positions'
-        );
         this._adjustItem?.label.set_text(
-            this._settings.get_boolean('adjust-mode') ? 'Done Arranging' : 'Arrange Mode'
+            this._settings.get_boolean('adjust-mode') ? 'Done Arranging' : 'Arrange Widgets'
         );
     }
 
-    /**
-     * Smooth 22-pass Gaussian-falloff elevation shadow painted strictly OUTSIDE
-     * the card silhouette (DEST_OUT interior cutout) so translucent Liquid Glass
-     * and Transparent cards never look muddy or banded!
-     */
     _paintShadow(area) {
         const cr = area.get_context();
         try {
@@ -476,7 +462,6 @@ export const GlassCard = GObject.registerClass({
             const isPaper = this._theme?.isPaper ?? false;
             const isTrans = this._theme?.isTransparent ?? false;
 
-            // Total ambient strength (kept airy & refined like macOS)
             let peakAlpha = 0.011;
             let blurRadius = 24;
             let dy = 8;
@@ -498,10 +483,9 @@ export const GlassCard = GObject.registerClass({
                 dy = 9;
             }
 
-            // Smooth Gaussian-feathered ambient halo (zero visible onion rings!)
             const steps = 22;
             for (let i = steps; i >= 1; i--) {
-                const t = i / steps; // 1.0 outer -> 0.0 inner
+                const t = i / steps;
                 const expand = t * blurRadius;
                 const falloff = Math.exp(-t * t * 3.1);
                 const alpha = peakAlpha * (0.35 + 1.65 * falloff);
@@ -517,7 +501,6 @@ export const GlassCard = GObject.registerClass({
                 cr.fill();
             }
 
-            // Tight soft contact shadow right under bottom edge
             for (let i = 6; i >= 1; i--) {
                 const t = i / 6;
                 const expand = t * 5;
@@ -534,7 +517,6 @@ export const GlassCard = GObject.registerClass({
                 cr.fill();
             }
 
-            // Cleanly cut out card interior so translucent glass stays bright & pure!
             cr.setOperator(Cairo.Operator.DEST_OUT);
             drawRoundedRectPath(cr, ox + 0.5, oy + 0.5, w - 1, h - 1, Math.max(0, r - 0.5));
             cr.setSourceRGBA(0, 0, 0, 1);
@@ -639,11 +621,10 @@ export const GlassCard = GObject.registerClass({
                 cr.stroke();
             }
 
-            // Delicate refined Arrange Mode hint outline
             if (this._settings.get_boolean('adjust-mode')) {
                 cr.save();
                 drawRoundedRectPath(cr, 1.2, 1.2, w - 2.4, h - 2.4, Math.max(2, r - 0.8));
-                cr.setSourceRGBA(isLight ? 0.0 : 1.0, isLight ? 0.48 : 1.0, isLight ? 1.0 : 1.0, isLight ? 0.52 : 0.44);
+                cr.setSourceRGBA(isLight ? 0.0 : 1.0, isLight ? 0.48 : 1.0, 1.0, isLight ? 0.52 : 0.44);
                 cr.setLineWidth(1.1);
                 cr.setDash([5, 4], 0);
                 cr.stroke();
@@ -719,10 +700,7 @@ export const GlassCard = GObject.registerClass({
         this._glassContainer.set_size(rw, rh);
         this._rimArea.set_size(rw, rh);
         this.bodyBox.set_size(rw, rh);
-        if (this._arrowOverlay) {
-            this._arrowOverlay.set_size(rw, rh);
-            this._layoutArrowButtons(rw, rh);
-        }
+        this._arrowOverlay?.set_size(rw, rh);
         this._backdropManager.updateSlice(this._slice, rx, ry, rw, rh);
         this._lastBackdropX = rx;
         this._lastBackdropY = ry;
@@ -742,202 +720,6 @@ export const GlassCard = GObject.registerClass({
         this._backdropManager.updateSlice(this._slice, rx, ry, this.width, this.height);
     }
 
-    _flushPendingDragMove() {
-        if (!this._dragging || !this._dragMoved || !this._pendingDragPos || this._destroyed)
-            return;
-
-        const { x: rawX, y: rawY } = this._pendingDragPos;
-        this._pendingDragPos = null;
-
-        // Moves card 1:1 with cursor; notify::x/y updates glass slice once!
-        this.set_position(rawX, rawY);
-
-        if ((this._settings.get_boolean('snap-to-grid') || this._settings.get_boolean('adjust-mode')) && this._onDragSnap) {
-            const snap = this._onDragSnap(this._widgetId, rawX, rawY, this.width, this.height, this._lastSnapState);
-            this._lastSnapState = snap;
-        }
-    }
-
-    _onCardCapturedEvent(event) {
-        if (this._destroyed)
-            return Clutter.EVENT_PROPAGATE;
-
-        if (event.type() !== Clutter.EventType.BUTTON_PRESS)
-            return Clutter.EVENT_PROPAGATE;
-
-        const button = event.get_button();
-        if (button === Clutter.BUTTON_SECONDARY) {
-            this._syncMenuState();
-            this._menu?.toggle();
-            return Clutter.EVENT_STOP;
-        }
-
-        if (button !== Clutter.BUTTON_PRIMARY)
-            return Clutter.EVENT_PROPAGATE;
-
-        const target = event.get_source?.() ?? null;
-        if (target && isEditableTextActor(target))
-            return Clutter.EVENT_PROPAGATE;
-
-        // Let the mobile-style ▲ ▼ ◄ ► arrow buttons receive clean direct clicks without starting a drag!
-        let cur = target;
-        while (cur && cur !== this) {
-            if (cur.has_style_class_name?.('pane-arrow-btn'))
-                return Clutter.EVENT_PROPAGATE;
-            cur = cur.get_parent?.() ?? null;
-        }
-
-        const isAdjusting = this._settings.get_boolean('adjust-mode');
-        if (this._settings.get_boolean('positions-locked') && !isAdjusting)
-            return Clutter.EVENT_PROPAGATE;
-
-        const [sx, sy] = event.get_coords();
-        this._endDragCapture(true);
-        this._dragging = true;
-        this._dragMoved = false;
-        this._lastSnapState = null;
-        this._dragStartX = sx;
-        this._dragStartY = sy;
-        this._dragOriginX = this.x;
-        this._dragOriginY = this.y;
-        this._capturedSignalId = global.stage.connect('captured-event', (_stage, ev) => this._onStageCapturedEvent(ev));
-        return Clutter.EVENT_PROPAGATE;
-    }
-
-    _onStageCapturedEvent(event) {
-        if (!this._dragging || this._destroyed) {
-            this._endDragCapture();
-            return Clutter.EVENT_PROPAGATE;
-        }
-
-        const type = event.type();
-
-        if (type === Clutter.EventType.KEY_PRESS && event.get_key_symbol() === Clutter.KEY_Escape) {
-            const ox = Math.round(this._dragOriginX);
-            const oy = Math.round(this._dragOriginY);
-            const wasMoved = this._dragMoved;
-            this._endDragCapture();
-            if (wasMoved) {
-                this._onDragCancel?.(this._widgetId);
-                this.animateTo(ox, oy, { spring: true, duration: 200 });
-            }
-            return Clutter.EVENT_STOP;
-        }
-
-        if (type === Clutter.EventType.MOTION) {
-            const [cx, cy] = event.get_coords();
-            const dx = cx - this._dragStartX;
-            const dy = cy - this._dragStartY;
-
-            if (!this._dragMoved && Math.hypot(dx, dy) > 4) {
-                this._dragMoved = true;
-                this.remove_all_transitions();
-                this.add_style_class_name('pane-card-dragging');
-                this.get_parent()?.set_child_above_sibling(this, null);
-                try {
-                    this._grab = global.stage.grab(this);
-                } catch (_e) {
-                    this._grab = null;
-                }
-            }
-
-            if (this._dragMoved) {
-                const mon = this._backdropManager.monitor;
-                const workarea = Main.layoutManager.getWorkAreaForMonitor(mon.index ?? 0) ?? mon;
-                const localMinX = Math.max(8, workarea.x - mon.x + 8);
-                const localMinY = Math.max(8, workarea.y - mon.y + 8);
-                const localMaxX = Math.max(localMinX, (workarea.x - mon.x) + workarea.width - this.width - 8);
-                const localMaxY = Math.max(localMinY, (workarea.y - mon.y) + workarea.height - this.height - 8);
-
-                const rawX = Math.max(localMinX, Math.min(localMaxX, Math.round(this._dragOriginX + dx)));
-                const rawY = Math.max(localMinY, Math.min(localMaxY, Math.round(this._dragOriginY + dy)));
-
-                // Instant first move; coalesce ultra-rapid bursts to the next frame for zero lag
-                this._pendingDragPos = { x: rawX, y: rawY };
-                if (!this._dragTickId) {
-                    this._flushPendingDragMove();
-                    this._dragTickId = GLib.timeout_add(GLib.PRIORITY_HIGH_IDLE, 6, () => {
-                        this._dragTickId = 0;
-                        if (this._pendingDragPos)
-                            this._flushPendingDragMove();
-                        return GLib.SOURCE_REMOVE;
-                    });
-                }
-                return Clutter.EVENT_STOP;
-            }
-            return Clutter.EVENT_PROPAGATE;
-        }
-
-        if (type === Clutter.EventType.BUTTON_RELEASE) {
-            // Apply any last queued motion coord before releasing
-            if (this._pendingDragPos && this._dragMoved) {
-                this.set_position(this._pendingDragPos.x, this._pendingDragPos.y);
-                if ((this._settings.get_boolean('snap-to-grid') || this._settings.get_boolean('adjust-mode')) && this._onDragSnap) {
-                    this._lastSnapState = this._onDragSnap(
-                        this._widgetId,
-                        this._pendingDragPos.x,
-                        this._pendingDragPos.y,
-                        this.width,
-                        this.height,
-                        this._lastSnapState
-                    );
-                }
-            }
-            const wasMoved = this._dragMoved;
-            const snapState = this._lastSnapState;
-            const fx = Math.round(this.x);
-            const fy = Math.round(this.y);
-            this._endDragCapture();
-
-            if (wasMoved) {
-                const targetX = (snapState && snapState.didSnap) ? snapState.x : fx;
-                const targetY = (snapState && snapState.didSnap) ? snapState.y : fy;
-                const didSnap = Boolean(snapState?.didSnap);
-                const finalPos = this._onDragDrop?.(this._widgetId, targetX, targetY, this.width, this.height, didSnap)
-                    ?? { x: targetX, y: targetY };
-                this.animateTo(finalPos.x, finalPos.y, {
-                    spring: true,
-                    duration: 210,
-                });
-                return Clutter.EVENT_STOP;
-            }
-            return Clutter.EVENT_PROPAGATE;
-        }
-
-        return Clutter.EVENT_PROPAGATE;
-    }
-
-    _endDragCapture(keepState = false) {
-        if (this._dragTickId) {
-            GLib.source_remove(this._dragTickId);
-            this._dragTickId = 0;
-        }
-        this._pendingDragPos = null;
-        if (!keepState) {
-            this._dragging = false;
-            this._dragMoved = false;
-            this._lastSnapState = null;
-        }
-        this.remove_style_class_name('pane-card-dragging');
-
-        if (this._capturedSignalId) {
-            try {
-                global.stage.disconnect(this._capturedSignalId);
-            } catch (_e) {
-                // Stage already disposed
-            }
-            this._capturedSignalId = 0;
-        }
-        if (this._grab) {
-            try {
-                this._grab.dismiss();
-            } catch (_e) {
-                // Grab already dismissed
-            }
-            this._grab = null;
-        }
-    }
-
     cleanup() {
         if (this._destroyed)
             return;
@@ -946,10 +728,9 @@ export const GlassCard = GObject.registerClass({
             GLib.source_remove(this._entranceIdleId);
             this._entranceIdleId = 0;
         }
-        this._endDragCapture();
         this.remove_all_transitions();
         this._arrowButtons = {};
-        for (const idKey of ['_cardCaptureId', '_unmapId', '_posXId', '_posYId']) {
+        for (const idKey of ['_cardCaptureId', '_posXId', '_posYId']) {
             if (this[idKey]) {
                 try {
                     this.disconnect(this[idKey]);

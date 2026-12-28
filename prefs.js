@@ -178,12 +178,12 @@ export default class PanePrefs extends ExtensionPreferences {
         // Simple Layout group
         const layoutGroup = new Adw.PreferencesGroup({
             title: 'Arrange Widgets',
-            description: 'Drag any widget right on your desktop. Dropping near another card snaps cleanly into place.',
+            description: 'Turn on Arrange Mode to show a subtle grid and move any widget with arrows — even into empty corners.',
         });
 
         const adjustRow = new Adw.ActionRow({
             title: 'Arrange Mode',
-            subtitle: 'Shows a subtle dot grid and quick buttons on your desktop',
+            subtitle: 'Shows the desktop grid and ▲ ▼ ◄ ► arrow buttons on every widget',
         });
         const adjustBtn = new Gtk.Button({
             label: settings.get_boolean('adjust-mode') ? 'Done' : 'Arrange…',
@@ -206,7 +206,7 @@ export default class PanePrefs extends ExtensionPreferences {
 
         const tidyRow = new Adw.ActionRow({
             title: 'Tidy Up Widgets',
-            subtitle: 'Line everything up cleanly with equal spacing',
+            subtitle: 'Pack all widgets cleanly into the top-left grid',
         });
         const tidyBtn = new Gtk.Button({
             label: 'Tidy Up',
@@ -218,20 +218,6 @@ export default class PanePrefs extends ExtensionPreferences {
         tidyRow.add_suffix(tidyBtn);
         layoutGroup.add(tidyRow);
 
-        const lockRow = new Adw.SwitchRow({
-            title: 'Lock Positions',
-            subtitle: 'Keep widgets from moving when you click them',
-        });
-        settings.bind('positions-locked', lockRow, 'active', Gio.SettingsBindFlags.DEFAULT);
-        layoutGroup.add(lockRow);
-
-        const snapRow = new Adw.SwitchRow({
-            title: 'Snap to Edges & Spacing',
-            subtitle: 'Show gentle alignment guides while dragging',
-        });
-        settings.bind('snap-to-grid', snapRow, 'active', Gio.SettingsBindFlags.DEFAULT);
-        layoutGroup.add(snapRow);
-
         const overviewRow = new Adw.SwitchRow({
             title: 'Show in Overview',
             subtitle: 'Keep widgets visible when opening Activities',
@@ -241,10 +227,9 @@ export default class PanePrefs extends ExtensionPreferences {
 
         const layoutAdv = new Adw.ExpanderRow({
             title: 'Layout Options',
-            subtitle: 'Spacing gap, snap feel, monitor, and reset',
+            subtitle: 'Spacing gap, monitor, and reset',
         });
-        layoutAdv.add_row(makeScaleRow('Spacing Gap (px)', 'Space between neatly aligned widgets', settings, 'grid-gap', 6, 36, 1, 0));
-        layoutAdv.add_row(makeScaleRow('Snap Range (px)', 'Distance before a card previews a snap slot', settings, 'snap-distance', 6, 32, 1, 0));
+        layoutAdv.add_row(makeScaleRow('Spacing Gap (px)', 'Space between grid slots', settings, 'grid-gap', 6, 36, 1, 0));
 
         const monRow = new Adw.SpinRow({
             title: 'Display',

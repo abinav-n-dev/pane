@@ -1,535 +1,292 @@
 /**
- * Pure geometry, smart placement, overlap resolution, gap compaction, and
- * hysteresis magnetic-snap engine for Pane desktop widgets.
- * Zero GNOME dependencies so it can be exhaustively tested under Node ESM.
+ * Pure 2D free-grid layout engine for Pane desktop widgets.
+ * Every widget occupies exact (col, row, colSpan, rowSpan) grid cells:
+ *   - Move Up / Down / Left / Right into ANY empty cell (corner triangle, L-shape,
+ *     right edge, bottom edge — anywhere on the screen!).
+ *   - Collisions cleanly swap or push neighbors to the nearest free cell.
+ *   - Zero overlaps, 100% deterministic, 1-click idempotent Tidy Up.
  */
 
-export function rectsOverlap(a, b, minGap = 0) {
-    const g = Math.max(0, minGap);
+export const DEFAULT_WIDGET_ORDER = ['calendar', 'worldClock', 'weather', 'vitals', 'media', 'notes', 'spotlight'];
+
+export const WIDGET_SPANS = {
+    calendar: { colSpan: 1, rowSpan: 1 },
+    worldClock: { colSpan: 2, rowSpan: 1 },
+    weather: { colSpan: 2, rowSpan: 1 },
+    vitals: { colSpan: 1, rowSpan: 1 },
+    media: { colSpan: 1, rowSpan: 1 },
+    notes: { colSpan: 1, rowSpan: 1 },
+    spotlight: { colSpan: 2, rowSpan: 1 },
+};
+
+export function cellsOverlap(a, b) {
     return (
-        a.x < b.x + b.width + g - 0.5 &&
-        a.x + a.width + g - 0.5 > b.x &&
-        a.y < b.y + b.height + g - 0.5 &&
-        a.y + a.height + g - 0.5 > b.y
+        a.col < b.col + b.colSpan &&
+        a.col + a.colSpan > b.col &&
+        a.row < b.row + b.rowSpan &&
+        a.row + a.rowSpan > b.row
     );
 }
 
-export function clampRectToBounds(rect, bounds) {
-    const maxX = Math.max(bounds.minX, bounds.maxX - rect.width);
-    const maxY = Math.max(bounds.minY, bounds.maxY - rect.height);
+export function computeGridMetrics(bounds, unit, gap) {
+    const step = Math.max(40, unit + gap);
+    const cols = Math.max(2, Math.floor((bounds.width + gap) / step));
+    const rows = Math.max(2, Math.floor((bounds.height + gap) / step));
+    return { cols, rows, unit, gap, step, originX: bounds.minX, originY: bounds.minY };
+}
+
+export function cellToPixel(cell, metrics, widgetHeight = null) {
+    const w = cell.colSpan * metrics.unit + (cell.colSpan - 1) * metrics.gap;
+    const hFull = cell.rowSpan * metrics.unit + (cell.rowSpan - 1) * metrics.gap;
+    const x = Math.round(metrics.originX + cell.col * metrics.step);
+    let y = Math.round(metrics.originY + cell.row * metrics.step);
+    let h = hFull;
+    if (widgetHeight !== null && widgetHeight < hFull) {
+        h = Math.round(widgetHeight);
+        y += Math.round((hFull - h) / 2);
+    }
+    return { x, y, width: Math.round(w), height: Math.round(h) };
+}
+
+export function pixelToNearestCell(x, y, span, metrics) {
+    const rawCol = Math.round((x - metrics.originX) / metrics.step);
+    const rawRow = Math.round((y - metrics.originY) / metrics.step);
     return {
-        x: Math.round(Math.max(bounds.minX, Math.min(maxX, rect.x))),
-        y: Math.round(Math.max(bounds.minY, Math.min(maxY, rect.y))),
-        width: rect.width,
-        height: rect.height,
+        col: Math.max(0, Math.min(metrics.cols - span.colSpan, rawCol)),
+        row: Math.max(0, Math.min(metrics.rows - span.rowSpan, rawRow)),
+        colSpan: span.colSpan,
+        rowSpan: span.rowSpan,
     };
 }
 
-function isFreeAt(x, y, width, height, placed, bounds, minGap) {
-    const cand = { x, y, width, height };
-    if (x < bounds.minX - 0.5 || y < bounds.minY - 0.5)
+function isCellFree(col, row, colSpan, rowSpan, placed, cols, rows) {
+    if (col < 0 || row < 0 || col + colSpan > cols || row + rowSpan > rows)
         return false;
-    if (x + width > bounds.maxX + 0.5 || y + height > bounds.maxY + 0.5)
-        return false;
-    for (const o of placed) {
-        if (rectsOverlap(cand, o, minGap))
+    const cand = { col, row, colSpan, rowSpan };
+    for (const p of placed) {
+        if (cellsOverlap(cand, p))
             return false;
     }
     return true;
 }
 
-/**
- * Finds the cleanest non-overlapping slot for a newly added or displaced widget.
- * Keeps widgets neatly aligned to existing edges & uniform gap — like macOS.
- */
-export function findBestSlot(size, placed, bounds, gap = 14, preferred = null) {
-    const w = size.width;
-    const h = size.height;
+export function findNearestFreeCell(span, targetCol, targetRow, placed, cols, rows) {
+    const clampedC = Math.max(0, Math.min(cols - span.colSpan, targetCol));
+    const clampedR = Math.max(0, Math.min(rows - span.rowSpan, targetRow));
+    if (isCellFree(clampedC, clampedR, span.colSpan, span.rowSpan, placed, cols, rows))
+        return { col: clampedC, row: clampedR };
 
-    if (preferred) {
-        const p = clampRectToBounds({ x: preferred.x, y: preferred.y, width: w, height: h }, bounds);
-        if (isFreeAt(p.x, p.y, w, h, placed, bounds, gap))
-            return { x: p.x, y: p.y };
-    }
-
-    const candidates = [];
-    const seen = new Set();
-    const pushCand = (x, y) => {
-        const rx = Math.round(x);
-        const ry = Math.round(y);
-        const key = `${rx},${ry}`;
-        if (seen.has(key)) return;
-        seen.add(key);
-        candidates.push({ x: rx, y: ry });
-    };
-
-    // Origin anchor
-    pushCand(bounds.minX, bounds.minY);
-
-    // Adjacent edge anchors around every already-placed widget
-    for (const o of placed) {
-        pushCand(o.x + o.width + gap, o.y);
-        pushCand(o.x, o.y + o.height + gap);
-        pushCand(o.x - gap - w, o.y);
-        pushCand(o.x, o.y - gap - h);
-        pushCand(o.x + o.width - w, o.y + o.height + gap);
-        pushCand(o.x + o.width + gap, o.y + o.height - h);
-        pushCand(o.x, bounds.minY);
-        pushCand(bounds.minX, o.y);
-    }
-
-    // Coarse fallback grid across the workarea (ensures a slot is always found)
-    const stepX = Math.max(24, Math.min(w, 88));
-    const stepY = Math.max(24, Math.min(h, 88));
-    for (let y = bounds.minY; y + h <= bounds.maxY; y += stepY) {
-        for (let x = bounds.minX; x + w <= bounds.maxX; x += stepX) {
-            pushCand(x, y);
-        }
-    }
-
-    const scoreCandidate = (cx, cy) => {
-        // If we have a preferred target (e.g. displacing a colliding neighbor),
-        // heavily prefer staying close to where the widget originally was.
-        if (preferred) {
-            const dist = Math.hypot(cx - preferred.x, cy - preferred.y);
-            let alignBonus = 0;
-            for (const o of placed) {
-                if (Math.abs(cx - o.x) <= 2 || Math.abs(cx - (o.x + o.width + gap)) <= 2)
-                    alignBonus -= 12;
-                if (Math.abs(cy - o.y) <= 2 || Math.abs(cy - (o.y + o.height + gap)) <= 2)
-                    alignBonus -= 12;
-            }
-            return dist + alignBonus;
-        }
-
-        // For newly added widgets: prefer top-left tight packing aligned with neighbors
-        const clusterRight = placed.length > 0 ? Math.max(...placed.map(o => o.x + o.width)) : bounds.minX;
-        const clusterBottom = placed.length > 0 ? Math.max(...placed.map(o => o.y + o.height)) : bounds.minY;
-        const newRight = Math.max(clusterRight, cx + w);
-        const newBottom = Math.max(clusterBottom, cy + h);
-        const growPenalty = (newRight - clusterRight) * 1.4 + (newBottom - clusterBottom) * 1.1;
-
-        let alignBonus = 0;
-        for (const o of placed) {
-            if (Math.abs(cx - o.x) <= 2 || Math.abs((cx + w) - (o.x + o.width)) <= 2)
-                alignBonus -= 35;
-            if (Math.abs(cy - o.y) <= 2 || Math.abs((cy + h) - (o.y + o.height)) <= 2)
-                alignBonus -= 35;
-            if (Math.abs(cx - (o.x + o.width + gap)) <= 2 || Math.abs((cx + w + gap) - o.x) <= 2)
-                alignBonus -= 45;
-            if (Math.abs(cy - (o.y + o.height + gap)) <= 2 || Math.abs((cy + h + gap) - o.y) <= 2)
-                alignBonus -= 45;
-        }
-
-        return (cy - bounds.minY) * 1.2 + (cx - bounds.minX) * 0.9 + growPenalty + alignBonus;
-    };
-
-    for (const tryGap of [gap, Math.max(4, Math.floor(gap / 2)), 0]) {
-        const valid = candidates.filter(c => isFreeAt(c.x, c.y, w, h, placed, bounds, tryGap));
-        if (valid.length > 0) {
-            valid.sort((a, b) => scoreCandidate(a.x, a.y) - scoreCandidate(b.x, b.y));
-            return { x: valid[0].x, y: valid[0].y };
-        }
-    }
-
-    // Absolute fallback inside bounds
-    const fb = clampRectToBounds({ x: preferred?.x ?? bounds.minX, y: preferred?.y ?? bounds.minY, width: w, height: h }, bounds);
-    return { x: fb.x, y: fb.y };
-}
-
-/**
- * Guarantees zero overlaps across a set of widgets while keeping already-clean
- * saved positions untouched.
- */
-export function resolveAllOverlaps(entries, bounds, gap = 14) {
-    const placed = [];
-    const result = {};
-
-    for (const entry of entries) {
-        const clamped = clampRectToBounds(entry, bounds);
-        if (isFreeAt(clamped.x, clamped.y, entry.width, entry.height, placed, bounds, gap)) {
-            placed.push({ id: entry.id, ...clamped });
-            result[entry.id] = { x: clamped.x, y: clamped.y };
-        } else {
-            const slot = findBestSlot(
-                { width: entry.width, height: entry.height },
-                placed,
-                bounds,
-                gap,
-                { x: clamped.x, y: clamped.y }
-            );
-            placed.push({ id: entry.id, x: slot.x, y: slot.y, width: entry.width, height: entry.height });
-            result[entry.id] = { x: slot.x, y: slot.y };
-        }
-    }
-
-    return result;
-}
-
-/**
- * Smart magnetic snap with hysteresis so dragging never feels sticky or jittery.
- * Returns exact target coordinates, alignment guides, and landing slot rect.
- */
-export function computeSmartSnap(moving, others, bounds, gap = 14, threshold = 18, prevSnap = null) {
-    const enterT = Math.max(6, threshold);
-    const exitT = enterT + 10; // Hysteresis prevents fighting the user's hand
-
-    const candidatesX = [];
-    const candidatesY = [];
-
-    const addX = (targetX, guideX, spanStart, spanEnd, label = null, key = '') => {
-        const dist = Math.abs(moving.x - targetX);
-        const limit = (prevSnap?.keyX === key) ? exitT : enterT;
-        if (dist <= limit) {
-            candidatesX.push({
-                dist,
-                key,
-                value: targetX,
-                guide: { orientation: 'v', pos: guideX, start: spanStart, end: spanEnd, label },
-            });
-        }
-    };
-
-    const addY = (targetY, guideY, spanStart, spanEnd, label = null, key = '') => {
-        const dist = Math.abs(moving.y - targetY);
-        const limit = (prevSnap?.keyY === key) ? exitT : enterT;
-        if (dist <= limit) {
-            candidatesY.push({
-                dist,
-                key,
-                value: targetY,
-                guide: { orientation: 'h', pos: guideY, start: spanStart, end: spanEnd, label },
-            });
-        }
-    };
-
-    const workCenterX = bounds.minX + bounds.width / 2;
-    const workCenterY = bounds.minY + bounds.height / 2;
-
-    // Workarea margins & centers
-    addX(bounds.minX, bounds.minX, bounds.minY, bounds.maxY, null, 'margin-l');
-    addX(bounds.maxX - moving.width, bounds.maxX, bounds.minY, bounds.maxY, null, 'margin-r');
-    addX(Math.round(workCenterX - moving.width / 2), Math.round(workCenterX), bounds.minY, bounds.maxY, null, 'center-x');
-
-    addY(bounds.minY, bounds.minY, bounds.minX, bounds.maxX, null, 'margin-t');
-    addY(bounds.maxY - moving.height, bounds.maxY, bounds.minX, bounds.maxX, null, 'margin-b');
-    addY(Math.round(workCenterY - moving.height / 2), Math.round(workCenterY), bounds.minX, bounds.maxX, null, 'center-y');
-
-    // Neighbor edges, centers, and exact equal-gap spacing
-    for (let i = 0; i < others.length; i++) {
-        const o = others[i];
-        const vSpanStart = Math.min(moving.y, o.y) - 10;
-        const vSpanEnd = Math.max(moving.y + moving.height, o.y + o.height) + 10;
-        const hSpanStart = Math.min(moving.x, o.x) - 10;
-        const hSpanEnd = Math.max(moving.x + moving.width, o.x + o.width) + 10;
-        const idTag = o.id ?? i;
-
-        addX(o.x, o.x, vSpanStart, vSpanEnd, null, `l-${idTag}`);
-        addX(o.x + o.width - moving.width, o.x + o.width, vSpanStart, vSpanEnd, null, `r-${idTag}`);
-        addX(Math.round(o.x + o.width / 2 - moving.width / 2), Math.round(o.x + o.width / 2), vSpanStart, vSpanEnd, null, `cx-${idTag}`);
-
-        const overlapYStart = Math.max(moving.y, o.y);
-        const overlapYEnd = Math.min(moving.y + moving.height, o.y + o.height);
-        const showVGap = overlapYEnd - overlapYStart >= 16;
-
-        addX(
-            o.x + o.width + gap,
-            o.x + o.width + gap / 2,
-            showVGap ? overlapYStart : vSpanStart,
-            showVGap ? overlapYEnd : vSpanEnd,
-            showVGap ? `${gap}px` : null,
-            `gap-r-${idTag}`
-        );
-        addX(
-            o.x - gap - moving.width,
-            o.x - gap / 2,
-            showVGap ? overlapYStart : vSpanStart,
-            showVGap ? overlapYEnd : vSpanEnd,
-            showVGap ? `${gap}px` : null,
-            `gap-l-${idTag}`
-        );
-
-        addY(o.y, o.y, hSpanStart, hSpanEnd, null, `t-${idTag}`);
-        addY(o.y + o.height - moving.height, o.y + o.height, hSpanStart, hSpanEnd, null, `b-${idTag}`);
-        addY(Math.round(o.y + o.height / 2 - moving.height / 2), Math.round(o.y + o.height / 2), hSpanStart, hSpanEnd, null, `cy-${idTag}`);
-
-        const overlapXStart = Math.max(moving.x, o.x);
-        const overlapXEnd = Math.min(moving.x + moving.width, o.x + o.width);
-        const showHGap = overlapXEnd - overlapXStart >= 16;
-
-        addY(
-            o.y + o.height + gap,
-            o.y + o.height + gap / 2,
-            showHGap ? overlapXStart : hSpanStart,
-            showHGap ? overlapXEnd : hSpanEnd,
-            showHGap ? `${gap}px` : null,
-            `gap-b-${idTag}`
-        );
-        addY(
-            o.y - gap - moving.height,
-            o.y - gap / 2,
-            showHGap ? overlapXStart : hSpanStart,
-            showHGap ? overlapXEnd : hSpanEnd,
-            showHGap ? `${gap}px` : null,
-            `gap-t-${idTag}`
-        );
-    }
-
-    let snappedX = moving.x;
-    let snappedY = moving.y;
-    let keyX = null;
-    let keyY = null;
-    const guides = [];
-
-    if (candidatesX.length > 0) {
-        candidatesX.sort((a, b) => a.dist - b.dist);
-        snappedX = Math.round(candidatesX[0].value);
-        keyX = candidatesX[0].key;
-        guides.push(candidatesX[0].guide);
-    }
-
-    if (candidatesY.length > 0) {
-        candidatesY.sort((a, b) => a.dist - b.dist);
-        snappedY = Math.round(candidatesY[0].value);
-        keyY = candidatesY[0].key;
-        guides.push(candidatesY[0].guide);
-    }
-
-    const clamped = clampRectToBounds({ x: snappedX, y: snappedY, width: moving.width, height: moving.height }, bounds);
-    return {
-        x: clamped.x,
-        y: clamped.y,
-        didSnap: Boolean(keyX || keyY),
-        keyX,
-        keyY,
-        guides,
-        targetRect: { x: clamped.x, y: clamped.y, width: moving.width, height: moving.height },
-    };
-}
-
-/**
- * Given a dropped card at `dropRect`, gently pushes any overlapping neighbor
- * widgets into their nearest clean non-overlapping slot so cards NEVER stack.
- */
-export function computeDropLayout(movingId, dropRect, others, bounds, gap = 14) {
-    const movingClamped = clampRectToBounds(dropRect, bounds);
-    const placed = [{ id: movingId, ...movingClamped }];
-    const displaced = {};
-
-    // Sort neighbors by closeness to drop so the nearest one shifts cleanly first
-    const sorted = [...others].sort((a, b) => {
-        const da = Math.hypot((a.x + a.width / 2) - (movingClamped.x + movingClamped.width / 2), (a.y + a.height / 2) - (movingClamped.y + movingClamped.height / 2));
-        const db = Math.hypot((b.x + b.width / 2) - (movingClamped.x + movingClamped.width / 2), (b.y + b.height / 2) - (movingClamped.y + movingClamped.height / 2));
-        return da - db;
-    });
-
-    for (const o of sorted) {
-        const oc = clampRectToBounds(o, bounds);
-        if (isFreeAt(oc.x, oc.y, o.width, o.height, placed, bounds, Math.max(0, Math.min(gap, 8)))) {
-            placed.push({ id: o.id, ...oc });
-        } else {
-            const slot = findBestSlot(
-                { width: o.width, height: o.height },
-                placed,
-                bounds,
-                gap,
-                { x: oc.x, y: oc.y }
-            );
-            placed.push({ id: o.id, x: slot.x, y: slot.y, width: o.width, height: o.height });
-            if (slot.x !== Math.round(o.x) || slot.y !== Math.round(o.y)) {
-                displaced[o.id] = { x: slot.x, y: slot.y };
+    let best = null;
+    let bestScore = Infinity;
+    for (let r = 0; r + span.rowSpan <= rows; r++) {
+        for (let c = 0; c + span.colSpan <= cols; c++) {
+            if (!isCellFree(c, r, span.colSpan, span.rowSpan, placed, cols, rows))
+                continue;
+            const score = Math.abs(c - clampedC) + Math.abs(r - clampedR) + r * 0.01 + c * 0.001;
+            if (score < bestScore) {
+                bestScore = score;
+                best = { col: c, row: r };
             }
         }
     }
-
-    // Extreme-tight-screen safety net (e.g. 1024x600 with wide cards): if a drop
-    // left any overlap after pushing, pack cleanly into the bento grid!
-    let hasOverlap = false;
-    for (let i = 0; i < placed.length && !hasOverlap; i++) {
-        for (let j = i + 1; j < placed.length; j++) {
-            if (rectsOverlap(placed[i], placed[j], 0)) {
-                hasOverlap = true;
-                break;
-            }
-        }
-    }
-    if (hasOverlap) {
-        const packed = computeAutoSpacedLayout(placed, bounds, gap, placed.map(p => p.id));
-        const nextDisplaced = {};
-        for (const o of others) {
-            const p = packed[o.id];
-            if (p && (p.x !== Math.round(o.x) || p.y !== Math.round(o.y)))
-                nextDisplaced[o.id] = p;
-        }
-        return { moving: packed[movingId], displaced: nextDisplaced };
-    }
-
-    return {
-        moving: { x: movingClamped.x, y: movingClamped.y },
-        displaced,
-    };
+    return best ?? { col: clampedC, row: clampedR };
 }
 
-export const DEFAULT_WIDGET_ORDER = ['calendar', 'worldClock', 'weather', 'vitals', 'media', 'notes', 'spotlight'];
-
 /**
- * Normalizes a saved order array so every visible id appears exactly once.
+ * Clean, deterministic 1-click bento grid layout (3 columns wide = 556px cluster).
+ * Always 100% idempotent!
  */
-export function normalizeWidgetOrder(order, visibleIds) {
+export function packGridBento(visibleIds, cols, rows, orderOverride = null) {
     const allowed = new Set(visibleIds);
-    const out = [];
-    if (Array.isArray(order)) {
-        for (const id of order) {
-            if (allowed.has(id) && !out.includes(id))
-                out.push(id);
+    const ordered = [];
+    if (Array.isArray(orderOverride)) {
+        for (const id of orderOverride) {
+            if (allowed.has(id) && !ordered.includes(id))
+                ordered.push(id);
         }
     }
     for (const id of DEFAULT_WIDGET_ORDER) {
-        if (allowed.has(id) && !out.includes(id))
-            out.push(id);
+        if (allowed.has(id) && !ordered.includes(id))
+            ordered.push(id);
     }
     for (const id of visibleIds) {
-        if (!out.includes(id))
-            out.push(id);
+        if (!ordered.includes(id))
+            ordered.push(id);
     }
-    return out;
-}
 
-/**
- * One-click, 100% idempotent macOS bento-style packer!
- * Packs all visible widgets into clean, balanced, gap-aligned rows (556px cluster
- * width = 176 + 14 + 366). Respects custom `orderOverride` so mobile-style arrow
- * moves automatically persist and reflow everything cleanly.
- */
-export function computeAutoSpacedLayout(entries, bounds, gap = 14, orderOverride = null) {
-    if (!entries || entries.length === 0)
-        return {};
-
-    const visibleIds = entries.map(e => e.id);
-    const effectiveOrder = normalizeWidgetOrder(orderOverride, visibleIds);
-    const rank = id => effectiveOrder.indexOf(id);
-    const sorted = [...entries].sort((a, b) => rank(a.id) - rank(b.id));
-
-    const availW = Math.max(200, bounds.maxX - bounds.minX);
-    const widestItem = Math.max(...sorted.map(e => e.width));
-    const shelfWidth = Math.min(availW, Math.max(widestItem, 556 + Math.max(0, gap - 14)));
-
-    const result = {};
+    const clusterCols = Math.min(cols, 3);
     const placed = [];
-    let colStartX = bounds.minX;
-    let cursorX = colStartX;
-    let cursorY = bounds.minY;
-    let rowHeight = 0;
-    let colMaxW = 0;
+    const result = {};
 
-    for (const item of sorted) {
-        const neededW = (cursorX - colStartX) + item.width;
-        if (cursorX > colStartX && neededW > shelfWidth) {
-            colMaxW = Math.max(colMaxW, cursorX - colStartX - gap);
-            cursorX = colStartX;
-            cursorY += rowHeight + gap;
-            rowHeight = 0;
+    for (const id of ordered) {
+        const span = WIDGET_SPANS[id] ?? { colSpan: 1, rowSpan: 1 };
+        const effSpan = {
+            colSpan: Math.min(span.colSpan, cols),
+            rowSpan: Math.min(span.rowSpan, rows),
+        };
+
+        // Scan top-to-bottom, left-to-right inside the neat 3-column bento cluster first
+        let found = null;
+        for (let r = 0; r + effSpan.rowSpan <= rows && !found; r++) {
+            for (let c = 0; c + effSpan.colSpan <= Math.min(cols, clusterCols); c++) {
+                if (isCellFree(c, r, effSpan.colSpan, effSpan.rowSpan, placed, cols, rows)) {
+                    found = { col: c, row: r };
+                    break;
+                }
+            }
         }
-
-        if (cursorY > bounds.minY && cursorY + item.height > bounds.maxY) {
-            colStartX += Math.max(colMaxW, shelfWidth) + gap;
-            cursorX = colStartX;
-            cursorY = bounds.minY;
-            rowHeight = 0;
-            colMaxW = 0;
+        // If cluster is full (e.g., short laptop screen), expand into next columns
+        if (!found) {
+            for (let c = 0; c + effSpan.colSpan <= cols && !found; c++) {
+                for (let r = 0; r + effSpan.rowSpan <= rows; r++) {
+                    if (isCellFree(c, r, effSpan.colSpan, effSpan.rowSpan, placed, cols, rows)) {
+                        found = { col: c, row: r };
+                        break;
+                    }
+                }
+            }
         }
+        if (!found)
+            found = { col: 0, row: 0 };
 
-        const x = Math.round(Math.max(bounds.minX, Math.min(bounds.maxX - item.width, cursorX)));
-        const y = Math.round(Math.max(bounds.minY, Math.min(bounds.maxY - item.height, cursorY)));
-        const rect = { id: item.id, x, y, width: item.width, height: item.height };
-
-        if (placed.some(p => rectsOverlap(rect, p, 0))) {
-            const slot = findBestSlot({ width: item.width, height: item.height }, placed, bounds, gap, { x, y });
-            rect.x = slot.x;
-            rect.y = slot.y;
-        }
-
-        placed.push(rect);
-        result[item.id] = { x: rect.x, y: rect.y };
-        cursorX = rect.x + item.width + gap;
-        rowHeight = Math.max(rowHeight, item.height);
+        const cell = { id, col: found.col, row: found.row, colSpan: effSpan.colSpan, rowSpan: effSpan.rowSpan };
+        placed.push(cell);
+        result[id] = { col: cell.col, row: cell.row, colSpan: cell.colSpan, rowSpan: cell.rowSpan };
     }
 
     return result;
 }
 
 /**
- * Computes mobile-style directional moves ('left' | 'right' | 'up' | 'down')
- * using the actual rendered bento layout so up/down jump cleanly between rows
- * and left/right step cleanly along the grid.
- * Returns { order, positions, moved }.
+ * Ensures every visible widget sits in a valid, non-overlapping grid cell.
  */
-export function moveWidgetByDirection(entries, order, widgetId, direction, bounds, gap = 14) {
-    const visibleIds = entries.map(e => e.id);
-    const curOrder = normalizeWidgetOrder(order, visibleIds);
-    const curIdx = curOrder.indexOf(widgetId);
-    if (curIdx < 0 || curOrder.length <= 1) {
-        return {
-            order: curOrder,
-            positions: computeAutoSpacedLayout(entries, bounds, gap, curOrder),
-            moved: false,
+export function resolveGridCells(desiredCells, visibleIds, cols, rows) {
+    const placed = [];
+    const result = {};
+
+    for (const id of visibleIds) {
+        const span = WIDGET_SPANS[id] ?? { colSpan: 1, rowSpan: 1 };
+        const effSpan = {
+            colSpan: Math.min(span.colSpan, cols),
+            rowSpan: Math.min(span.rowSpan, rows),
         };
-    }
-
-    const curLayout = computeAutoSpacedLayout(entries, bounds, gap, curOrder);
-    const byId = new Map(entries.map(e => [e.id, e]));
-    const me = byId.get(widgetId);
-    const mePos = curLayout[widgetId];
-    const meCx = mePos.x + me.width / 2;
-    const meCy = mePos.y + me.height / 2;
-
-    let targetIdx = curIdx;
-
-    if (direction === 'left') {
-        targetIdx = Math.max(0, curIdx - 1);
-    } else if (direction === 'right') {
-        targetIdx = Math.min(curOrder.length - 1, curIdx + 1);
-    } else if (direction === 'up' || direction === 'down') {
-        // Find the closest widget strictly in the row above/below
-        let bestId = null;
-        let bestScore = Infinity;
-        for (const otherId of curOrder) {
-            if (otherId === widgetId) continue;
-            const o = byId.get(otherId);
-            const oPos = curLayout[otherId];
-            const oCx = oPos.x + o.width / 2;
-            const oCy = oPos.y + o.height / 2;
-            const dy = direction === 'up' ? (meCy - oCy) : (oCy - meCy);
-            if (dy <= 40) continue; // Same row or opposite direction
-            const score = dy * 1.4 + Math.abs(meCx - oCx);
-            if (score < bestScore) {
-                bestScore = score;
-                bestId = otherId;
-            }
+        const d = desiredCells?.[id];
+        if (d && Number.isInteger(d.col) && Number.isInteger(d.row) &&
+            isCellFree(d.col, d.row, effSpan.colSpan, effSpan.rowSpan, placed, cols, rows)) {
+            const cell = { id, col: d.col, row: d.row, ...effSpan };
+            placed.push(cell);
+            result[id] = { col: cell.col, row: cell.row, ...effSpan };
+        } else {
+            const targetC = Number.isInteger(d?.col) ? d.col : 0;
+            const targetR = Number.isInteger(d?.row) ? d.row : 0;
+            const slot = findNearestFreeCell(effSpan, targetC, targetR, placed, cols, rows);
+            const cell = { id, col: slot.col, row: slot.row, ...effSpan };
+            placed.push(cell);
+            result[id] = { col: cell.col, row: cell.row, ...effSpan };
         }
-        if (bestId !== null)
-            targetIdx = curOrder.indexOf(bestId);
     }
 
-    if (targetIdx === curIdx) {
-        return { order: curOrder, positions: curLayout, moved: false };
+    // Final safety check: if anything still overlaps on a tiny screen, repack cleanly
+    for (let i = 0; i < placed.length; i++) {
+        for (let j = i + 1; j < placed.length; j++) {
+            if (cellsOverlap(placed[i], placed[j]))
+                return packGridBento(visibleIds, cols, rows);
+        }
     }
 
-    const nextOrder = [...curOrder];
-    const [removed] = nextOrder.splice(curIdx, 1);
-    nextOrder.splice(targetIdx, 0, removed);
-
-    return {
-        order: nextOrder,
-        positions: computeAutoSpacedLayout(entries, bounds, gap, nextOrder),
-        moved: true,
-    };
+    return result;
 }
 
-export function getAvailableDirections(entries, order, widgetId, bounds, gap = 14) {
-    const dirs = { up: false, down: false, left: false, right: false };
-    for (const d of ['up', 'down', 'left', 'right']) {
-        dirs[d] = moveWidgetByDirection(entries, order, widgetId, d, bounds, gap).moved;
+/**
+ * Moves a widget 1 exact grid cell in any direction ('up' | 'down' | 'left' | 'right'),
+ * including freely into EMPTY space so you can form corner triangles, L-shapes,
+ * bottom-right clusters, etc.
+ * If the destination cell is occupied, smoothly swaps/nudges neighbors with zero overlaps!
+ */
+export function moveGridWidget(cells, widgetId, direction, cols, rows) {
+    const me = cells[widgetId];
+    if (!me)
+        return { cells, moved: false };
+
+    const deltas = {
+        up: [0, -1],
+        down: [0, 1],
+        left: [-1, 0],
+        right: [1, 0],
+    };
+    const d = deltas[direction];
+    if (!d)
+        return { cells, moved: false };
+
+    const [dc, dr] = d;
+    const targetCol = Math.max(0, Math.min(cols - me.colSpan, me.col + dc));
+    const targetRow = Math.max(0, Math.min(rows - me.rowSpan, me.row + dr));
+    if (targetCol === me.col && targetRow === me.row)
+        return { cells, moved: false };
+
+    const movedMe = { id: widgetId, col: targetCol, row: targetRow, colSpan: me.colSpan, rowSpan: me.rowSpan };
+    const placed = [movedMe];
+    const nextCells = { [widgetId]: { col: targetCol, row: targetRow, colSpan: me.colSpan, rowSpan: me.rowSpan } };
+
+    const others = Object.entries(cells)
+        .filter(([id]) => id !== widgetId)
+        .map(([id, c]) => ({ id, ...c }));
+
+    // Put non-overlapping neighbors in place first so they stay completely still!
+    const colliding = [];
+    for (const o of others) {
+        if (!cellsOverlap(movedMe, o)) {
+            placed.push(o);
+            nextCells[o.id] = { col: o.col, row: o.row, colSpan: o.colSpan, rowSpan: o.rowSpan };
+        } else {
+            colliding.push(o);
+        }
     }
-    return dirs;
+
+    // Try nudging each colliding neighbor OPPOSITE the move direction (natural swap!)
+    // then fall back to nearest free cell on the grid.
+    for (const o of colliding) {
+        const swapCol = o.col - dc * me.colSpan;
+        const swapRow = o.row - dr * me.rowSpan;
+        let slot = null;
+        if (isCellFree(swapCol, swapRow, o.colSpan, o.rowSpan, placed, cols, rows)) {
+            slot = { col: swapCol, row: swapRow };
+        } else if (isCellFree(o.col + dc, o.row + dr, o.colSpan, o.rowSpan, placed, cols, rows)) {
+            slot = { col: o.col + dc, row: o.row + dr };
+        } else {
+            slot = findNearestFreeCell(o, o.col, o.row, placed, cols, rows);
+        }
+        const placedO = { id: o.id, col: slot.col, row: slot.row, colSpan: o.colSpan, rowSpan: o.rowSpan };
+        placed.push(placedO);
+        nextCells[o.id] = { col: placedO.col, row: placedO.row, colSpan: placedO.colSpan, rowSpan: placedO.rowSpan };
+    }
+
+    // Final guarantee: zero overlaps
+    for (let i = 0; i < placed.length; i++) {
+        for (let j = i + 1; j < placed.length; j++) {
+            if (cellsOverlap(placed[i], placed[j])) {
+                return {
+                    cells: packGridBento(Object.keys(cells), cols, rows),
+                    moved: true,
+                };
+            }
+        }
+    }
+
+    return { cells: nextCells, moved: true };
+}
+
+/**
+ * Arrow availability reflects actual SCREEN edges so you can freely move widgets
+ * down, right, left, or up into ANY empty grid cell on your desktop!
+ */
+export function getAvailableGridDirections(cell, cols, rows) {
+    if (!cell)
+        return { up: false, down: false, left: false, right: false };
+    return {
+        left: cell.col > 0,
+        right: cell.col + cell.colSpan < cols,
+        up: cell.row > 0,
+        down: cell.row + cell.rowSpan < rows,
+    };
 }
