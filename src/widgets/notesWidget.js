@@ -13,11 +13,10 @@ function parseChecklist(jsonStr) {
         if (Array.isArray(arr)) {
             return arr
                 .filter(it => it && typeof it.text === 'string' && it.text.trim().length > 0)
-                .slice(0, 5)
                 .map(it => ({ text: it.text.trim(), done: Boolean(it.done) }));
         }
     } catch (_e) {
-        // Fallback
+        // Fallback only when stored JSON is invalid
     }
     return [{ text: 'Call Mom', done: false }];
 }
@@ -29,7 +28,10 @@ export class NotesWidget {
         this._card = card;
         this._destroyed = false;
         this._editing = false;
-        this._blurIdleId = 0;
+        this._editingChecklist = false;
+        this._lastMode = settings.get_string('notes-mode');
+        this._focusIdleId = 0;
+        this._rev = 0;
 
         this._build();
     }
@@ -48,31 +50,83 @@ export class NotesWidget {
         this.refresh();
     }
 
+    _clearFocusIdle() {
+        if (this._focusIdleId) {
+            GLib.source_remove(this._focusIdleId);
+            this._focusIdleId = 0;
+        }
+    }
+
+    _scheduleFocus(entry) {
+        this._clearFocusIdle();
+        this._focusIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._focusIdleId = 0;
+            if (!this._destroyed && entry) {
+                try {
+                    entry.grab_key_focus();
+                } catch (_e) {
+                    // Ignore if destroyed during transition
+                }
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _toggleMode(openEdit = false) {
+        const nextMode = this._settings.get_string('notes-mode') === 'checklist' ? 'note' : 'checklist';
+        this._editing = false;
+        this._editingChecklist = openEdit && nextMode === 'checklist';
+        this._lastMode = nextMode;
+        const prev = this._rev;
+        this._settings.set_string('notes-mode', nextMode);
+        if (this._rev === prev)
+            this.refresh();
+    }
+
+    _saveChecklist(items) {
+        const prev = this._rev;
+        this._settings.set_string('notes-checklist', JSON.stringify(items));
+        if (this._rev === prev)
+            this.refresh();
+    }
+
+    _saveNoteText(text) {
+        const prev = this._rev;
+        this._settings.set_string('notes-text', text);
+        if (this._rev === prev)
+            this.refresh();
+    }
+
     refresh() {
         if (this._destroyed)
             return;
-        if (this._blurIdleId) {
-            GLib.source_remove(this._blurIdleId);
-            this._blurIdleId = 0;
-        }
-        this._editing = false;
-        this._root.destroy_all_children();
+        this._rev++;
+        this._clearFocusIdle();
 
         const mode = this._settings.get_string('notes-mode');
+        if (mode !== this._lastMode) {
+            this._lastMode = mode;
+            this._editing = false;
+            this._editingChecklist = false;
+        }
+
+        this._root.destroy_all_children();
+
         if (mode === 'checklist')
             this._buildChecklistMode();
         else
             this._buildNoteMode();
     }
 
-    _createBadge(size = 34) {
+    _createBadgeButton(size = 36, compact = false) {
         const iconName = this._settings.get_string('notes-icon') || 'smile';
-        const bin = new St.Bin({
-            style_class: 'pane-notes-badge',
+        const btn = new St.Button({
+            style_class: compact ? 'pane-notes-badge pane-notes-badge-sm pane-notes-badge-btn' : 'pane-notes-badge pane-notes-badge-btn',
+            can_focus: false,
             width: size,
             height: size,
             x_align: Clutter.ActorAlign.START,
-            y_align: Clutter.ActorAlign.START,
+            y_align: Clutter.ActorAlign.CENTER,
         });
         const area = new St.DrawingArea({
             width: size,
@@ -91,8 +145,9 @@ export class NotesWidget {
                 cr.$dispose();
             }
         });
-        bin.set_child(area);
-        return bin;
+        btn.set_child(area);
+        btn.connect('clicked', () => this._toggleMode(false));
+        return btn;
     }
 
     _buildNoteMode() {
@@ -101,74 +156,75 @@ export class NotesWidget {
             x_expand: true,
             y_align: Clutter.ActorAlign.START,
         });
-        topRow.add_child(this._createBadge(36));
+        topRow.add_child(this._createBadgeButton(36, false));
         topRow.add_child(new St.Widget({ x_expand: true }));
 
         const editBtn = new St.Button({
-            style_class: 'pane-icon-btn',
+            style_class: this._editing ? 'pane-icon-btn pane-notes-edit-btn-active' : 'pane-icon-btn',
             can_focus: false,
-            opacity: 165,
+            opacity: this._editing ? 255 : 180,
             child: new St.Icon({
-                icon_name: 'document-edit-symbolic',
+                icon_name: this._editing ? 'emblem-ok-symbolic' : 'document-edit-symbolic',
                 icon_size: 12,
             }),
         });
-        editBtn.connect('clicked', () => this._enterInlineEdit());
+        editBtn.connect('clicked', () => {
+            if (this._editing) {
+                this._editing = false;
+                this.refresh();
+            } else {
+                this._editing = true;
+                this.refresh();
+            }
+        });
         topRow.add_child(editBtn);
 
         this._root.add_child(topRow);
         this._root.add_child(new St.Widget({ y_expand: true }));
 
-        const text = this._settings.get_string('notes-text') || 'Add a note…';
-        this._noteBtn = new St.Button({
+        const savedText = (this._settings.get_string('notes-text') || '').trim();
+        if (this._editing) {
+            this._buildNoteEditor(savedText);
+            return;
+        }
+
+        const displayText = savedText || 'Add a note…';
+        const noteBtn = new St.Button({
             can_focus: false,
             x_expand: true,
             x_align: Clutter.ActorAlign.START,
             style: 'background-color: transparent; padding: 2px 0;',
             child: new St.Label({
-                text,
-                style_class: 'pane-notes-text',
+                text: displayText,
+                style_class: savedText ? 'pane-notes-text' : 'pane-notes-text pane-notes-placeholder',
                 x_align: Clutter.ActorAlign.START,
             }),
         });
-        this._noteBtn.child.clutter_text.set_line_wrap(true);
-        this._noteBtn.child.clutter_text.set_ellipsize(Pango.EllipsizeMode.END);
-        this._noteBtn.connect('clicked', () => this._enterInlineEdit());
-        this._root.add_child(this._noteBtn);
-
-        this._entryContainer = new St.BoxLayout({
-            orientation: Clutter.Orientation.VERTICAL,
-            x_expand: true,
-            visible: false,
+        noteBtn.child.clutter_text.set_line_wrap(true);
+        noteBtn.child.clutter_text.set_ellipsize(Pango.EllipsizeMode.END);
+        noteBtn.connect('clicked', () => {
+            this._editing = true;
+            this.refresh();
         });
-        this._root.add_child(this._entryContainer);
+        this._root.add_child(noteBtn);
     }
 
-    _enterInlineEdit() {
-        if (this._editing || this._destroyed)
-            return;
-        this._editing = true;
-        this._noteBtn.hide();
-        this._entryContainer.destroy_all_children();
-        this._entryContainer.show();
-
+    _buildNoteEditor(savedText) {
         const entry = new St.Entry({
             style_class: 'pane-notes-entry',
-            text: this._settings.get_string('notes-text') || '',
-            hint_text: 'Quick note…',
+            text: savedText,
+            hint_text: 'Type a note…',
             can_focus: true,
             x_expand: true,
         });
 
         const commit = () => {
-            if (!this._editing || this._destroyed) return;
+            if (this._destroyed) return;
             this._editing = false;
-            const val = entry.get_text().trim();
-            this._settings.set_string('notes-text', val || 'Quick Note');
-            this.refresh();
+            this._saveNoteText(entry.get_text().trim());
         };
         const cancel = () => {
-            if (!this._editing || this._destroyed) return;
+            if (this._destroyed) return;
             this._editing = false;
             this.refresh();
         };
@@ -181,19 +237,49 @@ export class NotesWidget {
             }
             return Clutter.EVENT_PROPAGATE;
         });
-        entry.clutter_text.connect('key-focus-out', () => {
-            if (this._blurIdleId)
-                GLib.source_remove(this._blurIdleId);
-            this._blurIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-                this._blurIdleId = 0;
-                if (this._editing && !this._destroyed)
-                    commit();
-                return GLib.SOURCE_REMOVE;
-            });
+
+        this._root.add_child(entry);
+
+        const actions = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style_class: 'pane-notes-action-row',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
         });
 
-        this._entryContainer.add_child(entry);
-        entry.grab_key_focus();
+        const saveBtn = new St.Button({
+            label: 'Save',
+            style_class: 'pane-notes-action-btn pane-notes-action-btn-primary',
+            can_focus: false,
+            x_expand: true,
+        });
+        saveBtn.connect('clicked', commit);
+        actions.add_child(saveBtn);
+
+        const taskBtn = new St.Button({
+            label: '+ Task',
+            style_class: 'pane-notes-action-btn',
+            can_focus: false,
+        });
+        taskBtn.connect('clicked', () => this._toggleMode(true));
+        actions.add_child(taskBtn);
+
+        const delBtn = new St.Button({
+            style_class: 'pane-notes-action-btn pane-notes-action-btn-danger',
+            can_focus: false,
+            child: new St.Icon({
+                icon_name: 'user-trash-symbolic',
+                icon_size: 12,
+            }),
+        });
+        delBtn.connect('clicked', () => {
+            this._editing = false;
+            this._saveNoteText('');
+        });
+        actions.add_child(delBtn);
+
+        this._root.add_child(actions);
+        this._scheduleFocus(entry);
     }
 
     _buildChecklistMode() {
@@ -204,10 +290,11 @@ export class NotesWidget {
             orientation: Clutter.Orientation.HORIZONTAL,
             x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
-            style: 'margin-bottom: 6px;',
+            style: 'margin-bottom: 5px; spacing: 5px;',
         });
+        header.add_child(this._createBadgeButton(22, true));
         header.add_child(new St.Label({
-            text: 'Reminders',
+            text: 'Tasks',
             style_class: 'pane-notes-header',
             x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
@@ -217,62 +304,168 @@ export class NotesWidget {
             style_class: 'pane-notes-count',
             y_align: Clutter.ActorAlign.CENTER,
         }));
+
+        const editBtn = new St.Button({
+            style_class: this._editingChecklist ? 'pane-icon-btn pane-notes-edit-btn-active' : 'pane-icon-btn',
+            can_focus: false,
+            opacity: this._editingChecklist ? 255 : 180,
+            child: new St.Icon({
+                icon_name: this._editingChecklist ? 'emblem-ok-symbolic' : 'document-edit-symbolic',
+                icon_size: 11,
+            }),
+        });
+        editBtn.connect('clicked', () => {
+            this._editingChecklist = !this._editingChecklist;
+            this.refresh();
+        });
+        header.add_child(editBtn);
+
         this._root.add_child(header);
+
+        const scroll = new St.ScrollView({
+            x_expand: true,
+            y_expand: true,
+            hscrollbar_policy: St.PolicyType.NEVER,
+            vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            overlay_scrollbars: true,
+        });
 
         const listBox = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL,
             x_expand: true,
-            y_expand: true,
             style: 'spacing: 2px;',
         });
 
-        items.forEach((item, idx) => {
-            const rowBtn = new St.Button({
+        if (items.length === 0) {
+            const emptyBtn = new St.Button({
                 can_focus: false,
                 x_expand: true,
-                x_align: Clutter.ActorAlign.FILL,
-                style_class: 'pane-notes-check-row',
+                style_class: 'pane-notes-empty',
+                label: this._editingChecklist ? 'No tasks yet' : 'No tasks — tap pen to add',
             });
-            const inner = new St.BoxLayout({
-                orientation: Clutter.Orientation.HORIZONTAL,
-                x_expand: true,
-                y_align: Clutter.ActorAlign.CENTER,
-                style: 'spacing: 6px;',
+            emptyBtn.connect('clicked', () => {
+                this._editingChecklist = true;
+                this.refresh();
             });
-            inner.add_child(new St.Icon({
-                icon_name: item.done ? 'emblem-ok-symbolic' : 'radio-symbolic',
-                icon_size: 13,
-                style_class: item.done ? 'pane-notes-check-icon-done' : 'pane-notes-check-icon',
-            }));
-            const lbl = new St.Label({
-                text: item.text,
-                style_class: item.done ? 'pane-notes-check-label pane-notes-check-done' : 'pane-notes-check-label',
-                x_expand: true,
-                y_align: Clutter.ActorAlign.CENTER,
-            });
-            lbl.clutter_text.set_ellipsize(Pango.EllipsizeMode.END);
-            inner.add_child(lbl);
-            rowBtn.set_child(inner);
+            listBox.add_child(emptyBtn);
+        } else {
+            items.forEach((item, idx) => {
+                const rowContainer = new St.BoxLayout({
+                    orientation: Clutter.Orientation.HORIZONTAL,
+                    x_expand: true,
+                    y_align: Clutter.ActorAlign.CENTER,
+                    style: 'spacing: 2px;',
+                });
 
-            rowBtn.connect('clicked', () => {
-                const updated = parseChecklist(this._settings.get_string('notes-checklist'));
-                if (updated[idx]) {
-                    updated[idx].done = !updated[idx].done;
-                    this._settings.set_string('notes-checklist', JSON.stringify(updated));
-                    this.refresh();
+                const rowBtn = new St.Button({
+                    can_focus: false,
+                    x_expand: true,
+                    x_align: Clutter.ActorAlign.FILL,
+                    style_class: 'pane-notes-check-row',
+                });
+                const inner = new St.BoxLayout({
+                    orientation: Clutter.Orientation.HORIZONTAL,
+                    x_expand: true,
+                    y_align: Clutter.ActorAlign.CENTER,
+                    style: 'spacing: 5px;',
+                });
+                inner.add_child(new St.Icon({
+                    icon_name: item.done ? 'emblem-ok-symbolic' : 'radio-symbolic',
+                    icon_size: 13,
+                    style_class: item.done ? 'pane-notes-check-icon-done' : 'pane-notes-check-icon',
+                }));
+                const lbl = new St.Label({
+                    text: item.text,
+                    style_class: item.done ? 'pane-notes-check-label pane-notes-check-done' : 'pane-notes-check-label',
+                    x_expand: true,
+                    y_align: Clutter.ActorAlign.CENTER,
+                });
+                lbl.clutter_text.set_ellipsize(Pango.EllipsizeMode.END);
+                inner.add_child(lbl);
+                rowBtn.set_child(inner);
+
+                rowBtn.connect('clicked', () => {
+                    const updated = parseChecklist(this._settings.get_string('notes-checklist'));
+                    if (updated[idx]) {
+                        updated[idx].done = !updated[idx].done;
+                        this._saveChecklist(updated);
+                    }
+                });
+                rowContainer.add_child(rowBtn);
+
+                if (this._editingChecklist) {
+                    const delBtn = new St.Button({
+                        can_focus: false,
+                        style_class: 'pane-notes-del-btn',
+                        child: new St.Icon({
+                            icon_name: 'window-close-symbolic',
+                            icon_size: 11,
+                        }),
+                    });
+                    delBtn.connect('clicked', () => {
+                        const updated = parseChecklist(this._settings.get_string('notes-checklist'))
+                            .filter((_, i) => i !== idx);
+                        this._saveChecklist(updated);
+                    });
+                    rowContainer.add_child(delBtn);
                 }
-            });
-            listBox.add_child(rowBtn);
-        });
 
-        this._root.add_child(listBox);
+                listBox.add_child(rowContainer);
+            });
+        }
+
+        scroll.set_child(listBox);
+        this._root.add_child(scroll);
+
+        if (this._editingChecklist) {
+            const addRow = new St.BoxLayout({
+                orientation: Clutter.Orientation.HORIZONTAL,
+                style_class: 'pane-notes-add-row',
+                x_expand: true,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            const entry = new St.Entry({
+                style_class: 'pane-notes-entry pane-notes-add-entry',
+                hint_text: 'Add task…',
+                can_focus: true,
+                x_expand: true,
+            });
+            const addTask = () => {
+                const text = entry.get_text().trim();
+                if (!text) return;
+                const updated = parseChecklist(this._settings.get_string('notes-checklist'));
+                updated.push({ text, done: false });
+                this._saveChecklist(updated);
+            };
+            entry.clutter_text.connect('activate', addTask);
+            entry.clutter_text.connect('key-press-event', (_actor, event) => {
+                if (event.get_key_symbol() === Clutter.KEY_Escape) {
+                    this._editingChecklist = false;
+                    this.refresh();
+                    return Clutter.EVENT_STOP;
+                }
+                return Clutter.EVENT_PROPAGATE;
+            });
+
+            const addBtn = new St.Button({
+                can_focus: false,
+                style_class: 'pane-notes-add-btn',
+                child: new St.Icon({
+                    icon_name: 'list-add-symbolic',
+                    icon_size: 12,
+                }),
+            });
+            addBtn.connect('clicked', addTask);
+
+            addRow.add_child(entry);
+            addRow.add_child(addBtn);
+            this._root.add_child(addRow);
+            this._scheduleFocus(entry);
+        }
     }
 
     destroy() {
         this._destroyed = true;
-        if (this._blurIdleId) {
-            GLib.source_remove(this._blurIdleId);
-            this._blurIdleId = 0;
-        }
+        this._clearFocusIdle();
     }
 }

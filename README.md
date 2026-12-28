@@ -23,7 +23,7 @@ Pane puts a cohesive set of lightweight desktop widgets directly on your wallpap
 | **World Clock** | Up to four analog dials with automatic day/night faces, DST offsets, and live city search |
 | **Weather** | Current conditions and 6-hour forecast via Open-Meteo (no API key), IP auto-location or city search |
 | **Now Playing** | MPRIS2 album art / YouTube thumbnails, live progress bar, playback controls, click artwork to raise player |
-| **Quick Note** | Inline-editable note card or interactive checklist (up to 5 items shown) |
+| **Quick Note** | Toggle between note and scrollable checklist via badge icon; click the pen icon to edit, add, or delete inline |
 | **System Vitals** | Live CPU, RAM, Disk, and Battery rings |
 | **Quick Search** | Compact desktop app launcher and search bar |
 

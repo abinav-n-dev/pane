@@ -649,7 +649,7 @@ export default class PanePrefs extends ExtensionPreferences {
 
         const generalGroup = new Adw.PreferencesGroup({
             title: 'Quick Note',
-            description: 'Click the note text right on the desktop to edit it inline.',
+            description: 'Click the badge icon on the card to switch between Note and Tasks, or the pen icon to edit, add, and delete.',
         });
 
         const modeModel = new Gtk.StringList();
@@ -691,7 +691,7 @@ export default class PanePrefs extends ExtensionPreferences {
 
         const checkGroup = new Adw.PreferencesGroup({
             title: 'Checklist Items',
-            description: 'Up to 5 items are shown on the desktop card.',
+            description: 'Scroll on the desktop card to see all tasks, or click the pen icon to add and delete items inline.',
         });
         const listBoxGroup = new Adw.PreferencesGroup();
 

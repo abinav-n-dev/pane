@@ -286,6 +286,119 @@
     border: 1px solid rgba(255, 255, 255, 0.34);
     color: rgba(255, 255, 255, 0.98);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+    padding: 0;
+}
+
+.pane-notes-badge-sm {
+    width: 22px;
+    height: 22px;
+    box-shadow: none;
+}
+
+.pane-notes-badge-btn:hover {
+    background-color: rgba(255, 255, 255, 0.34);
+    border-color: rgba(255, 255, 255, 0.56);
+}
+
+.pane-notes-edit-btn-active {
+    background-color: #0a84ff;
+    color: #ffffff;
+    border-radius: 999px;
+}
+
+.pane-notes-edit-btn-active:hover {
+    background-color: #409cff;
+    color: #ffffff;
+}
+
+.pane-notes-placeholder {
+    opacity: 0.62;
+    font-weight: 600;
+}
+
+.pane-notes-empty {
+    font-size: 10.5px;
+    color: rgba(255, 255, 255, 0.62);
+    padding: 8px 4px;
+    border-radius: 8px;
+}
+
+.pane-notes-empty:hover {
+    background-color: rgba(255, 255, 255, 0.10);
+    color: rgba(255, 255, 255, 0.90);
+}
+
+.pane-notes-action-row {
+    margin-top: 6px;
+    spacing: 4px;
+}
+
+.pane-notes-action-btn {
+    padding: 3px 7px;
+    border-radius: 8px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.92);
+    background-color: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.pane-notes-action-btn:hover {
+    background-color: rgba(255, 255, 255, 0.26);
+}
+
+.pane-notes-action-btn-primary {
+    background-color: #0a84ff;
+    border-color: transparent;
+    color: #ffffff;
+}
+
+.pane-notes-action-btn-primary:hover {
+    background-color: #409cff;
+}
+
+.pane-notes-action-btn-danger:hover {
+    background-color: rgba(255, 69, 58, 0.85);
+    border-color: transparent;
+    color: #ffffff;
+}
+
+.pane-notes-del-btn {
+    width: 19px;
+    height: 19px;
+    padding: 0;
+    border-radius: 999px;
+    color: rgba(255, 255, 255, 0.65);
+    background-color: transparent;
+}
+
+.pane-notes-del-btn:hover {
+    background-color: rgba(255, 69, 58, 0.82);
+    color: #ffffff;
+}
+
+.pane-notes-add-row {
+    margin-top: 4px;
+    spacing: 4px;
+}
+
+.pane-notes-add-entry {
+    font-size: 10.5px;
+    padding: 3px 7px;
+    border-radius: 8px;
+}
+
+.pane-notes-add-btn {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: 8px;
+    color: #ffffff;
+    background-color: #0a84ff;
+}
+
+.pane-notes-add-btn:hover {
+    background-color: #409cff;
 }
 
 .pane-notes-header {
@@ -767,6 +880,64 @@
     border: 1px solid rgba(18, 22, 32, 0.14);
     color: rgba(18, 22, 32, 0.92);
     box-shadow: none;
+}
+
+.pane-light-mode .pane-notes-badge-btn:hover {
+    background-color: rgba(18, 22, 32, 0.13);
+    border-color: rgba(18, 22, 32, 0.24);
+}
+
+.pane-light-mode .pane-notes-empty {
+    color: rgba(20, 24, 34, 0.52);
+}
+
+.pane-light-mode .pane-notes-empty:hover {
+    background-color: rgba(18, 22, 32, 0.07);
+    color: rgba(18, 22, 32, 0.88);
+}
+
+.pane-light-mode .pane-notes-action-btn {
+    color: rgba(18, 22, 32, 0.90);
+    background-color: rgba(18, 22, 32, 0.08);
+    border: 1px solid rgba(18, 22, 32, 0.14);
+}
+
+.pane-light-mode .pane-notes-action-btn:hover {
+    background-color: rgba(18, 22, 32, 0.15);
+}
+
+.pane-light-mode .pane-notes-action-btn-primary {
+    background-color: #007aff;
+    border-color: transparent;
+    color: #ffffff;
+}
+
+.pane-light-mode .pane-notes-action-btn-primary:hover {
+    background-color: #3395ff;
+}
+
+.pane-light-mode .pane-notes-action-btn-danger:hover {
+    background-color: rgba(255, 59, 48, 0.90);
+    border-color: transparent;
+    color: #ffffff;
+}
+
+.pane-light-mode .pane-notes-del-btn {
+    color: rgba(20, 24, 34, 0.55);
+}
+
+.pane-light-mode .pane-notes-del-btn:hover {
+    background-color: rgba(255, 59, 48, 0.90);
+    color: #ffffff;
+}
+
+.pane-light-mode .pane-notes-add-btn {
+    background-color: #007aff;
+    color: #ffffff;
+}
+
+.pane-light-mode .pane-notes-add-btn:hover {
+    background-color: #3395ff;
 }
 
 .pane-light-mode .pane-notes-header {
