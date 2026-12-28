@@ -1,49 +1,64 @@
+<div align="center">
+
 # Pane
 
 Minimal desktop widgets for GNOME Shell, inspired by macOS.
 
-Supports GNOME Shell 48, 49, 50, and 51.
+[![Latest Release](https://img.shields.io/github/v/release/abinav-n-dev/pane?style=flat-square&color=0a84ff)](https://github.com/abinav-n-dev/pane/releases/latest)
+[![GNOME Shell](https://img.shields.io/badge/GNOME%20Shell-48%E2%80%9351-4a86cf?style=flat-square)](https://extensions.gnome.org)
 
-## Included widgets
+![Pane desktop widgets running on GNOME Shell](assets/preview.jpg)
 
-- **Calendar** — compact monthly grid with optional Sunday/Monday week start, year header, and hover navigation.
-- **World Clock** — up to four analog dials with automatic day/night faces, DST offsets, and live city search.
-- **Weather** — current conditions and 6-hour forecast via Open-Meteo (no API key needed), with IP location detection or city search.
-- **Now Playing** — MPRIS2 album art, progress bar, and playback controls.
-- **Quick Note** — inline-editable note card or interactive checklist.
-- **System Vitals** — CPU, RAM, Disk, and Battery usage rings.
-- **Quick Search** — lightweight desktop app search bar.
+</div>
+
+## Overview
+
+Pane puts a cohesive set of lightweight desktop widgets directly on your wallpaper — behind every application window, with smooth fades for Overview and workspace switching, instant Light/Dark theme updates, and real-time GPU-blurred glass.
+
+## Widgets
+
+| Widget | Description |
+| --- | --- |
+| **Calendar** | Compact monthly grid with Sunday/Monday week start, optional year header, and hover navigation |
+| **World Clock** | Up to four analog dials with automatic day/night faces, DST offsets, and live city search |
+| **Weather** | Current conditions and 6-hour forecast via Open-Meteo (no API key), IP auto-location or city search |
+| **Now Playing** | MPRIS2 album art / YouTube thumbnails, live progress bar, playback controls, click artwork to raise player |
+| **Quick Note** | Inline-editable note card or interactive checklist (up to 5 items shown) |
+| **System Vitals** | Live CPU, RAM, Disk, and Battery rings |
+| **Quick Search** | Compact desktop app launcher and search bar |
 
 ## Styles
 
-Switch styles from **Settings** or right-click any widget → **Style**:
+Switch anytime from **Settings** or right-click any widget → **Style**:
 
-- **Liquid Glass** — real-time blurred wallpaper with edge refraction and highlights (follows system Light/Dark)
-- **Paper** — clean opaque cards with classic blue/indigo weather gradient (follows system Light/Dark)
+- **Liquid Glass** — real-time blurred wallpaper with edge refraction and specular highlights *(follows system Light/Dark)*
+- **Paper** — crisp opaque cards with sky-blue / night-indigo weather gradient *(follows system Light/Dark)*
 - **White Paper** / **Dark Paper** — pinned light or dark paper cards
-- **Transparent** — minimal clear layer directly over your wallpaper (follows system Light/Dark)
-- **Frosted** — heavier blurred tint (follows system Light/Dark)
+- **Transparent** — ultra-clear floating cards over your wallpaper *(follows system Light/Dark)*
+- **Frosted** — heavier milky blur *(follows system Light/Dark)*
 - **Smoked Dark** / **Custom Tint**
 
-Auto styles react immediately when you toggle GNOME Light / Dark mode.
+Auto styles react immediately when you toggle GNOME Light / Dark mode — including when using custom GTK themes.
+
+Works alongside **[Blur my Shell](https://github.com/aunetx/blur-my-shell)** with zero conflicts. An optional **Match Blur my Shell** toggle in *Settings → Fine-Tune Glass* keeps your widget blur radius synced live with Blur my Shell's `sigma`.
 
 ## Interaction
 
-- Drag any widget directly on the desktop (even from headers or text).
-- Soft alignment guides and a drop preview appear while dragging; releasing springs the widget into place.
-- Dropping a widget over another smoothly slides neighbors out of the way so cards never overlap.
-- Turning widgets on places them in an open slot automatically; turning them off slides remaining cards together to fill the gap.
-- Right-click any widget for **Style**, **Tidy Up**, **Arrange Mode**, **Lock Positions**, **Refresh**, **Reset Layout**, and **Settings**.
+- **Drag anywhere** on a widget (including headers, titles, or text) to move it smoothly.
+- **Snap guides & drop preview** align edges, centers, and uniform gaps with hysteresis so dragging never feels sticky.
+- **Zero overlaps** — dropping a card on another smoothly slides neighbors aside; adding a widget picks an open slot; removing one compacts the gap.
+- **One-click Tidy Up** packs visible widgets into a balanced grid.
+- **Right-click menu** gives instant access to Style, Tidy Up, Arrange Mode, Lock Positions, Refresh, Reset Layout, and Settings.
 
 ## Install
 
-Quick install:
+### Quick install
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/abinav-n-dev/pane/main/install.sh | bash
 ```
 
-Or manually from source:
+### From source
 
 ```bash
 git clone https://github.com/abinav-n-dev/pane.git
@@ -51,15 +66,20 @@ cd pane
 ./install.sh
 ```
 
-After installing on Wayland, log out and log back in so GNOME Shell loads the extension. Then enable it with:
+### Release archive
+
+Download `pane@abinav.dev.shell-extension.zip` from the [latest release](https://github.com/abinav-n-dev/pane/releases/latest) and run:
+
+```bash
+gnome-extensions install --force pane@abinav.dev.shell-extension.zip
+```
+
+> **Wayland:** Log out and log back in once after installing so GNOME Shell loads the extension.
+
+Enable or open settings:
 
 ```bash
 gnome-extensions enable pane@abinav.dev
-```
-
-Open settings anytime with:
-
-```bash
 gnome-extensions prefs pane@abinav.dev
 ```
 
@@ -71,6 +91,7 @@ gnome-extensions prefs pane@abinav.dev
 
 ## Notes
 
-- Tested on Fedora with GNOME Shell 51 (Wayland).
-- Weather and city search use [Open-Meteo](https://open-meteo.com/); automatic location lookup uses `ipwho.is`.
-- Weather and album art cache locally under `~/.cache/pane-widgets/`.
+- Supports **GNOME Shell 48, 49, 50, and 51**. Tested on Fedora Workstation (Wayland).
+- Weather and city geocoding use [Open-Meteo](https://open-meteo.com/); automatic location detection uses `ipwho.is`.
+- Weather forecasts and remote artwork cache locally in `~/.cache/pane-widgets/`.
+- Suggestions, bug reports, and feature requests are welcome in [Issues](https://github.com/abinav-n-dev/pane/issues).
