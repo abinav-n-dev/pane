@@ -64,6 +64,7 @@ export default class PaneExtension extends Extension {
         this._shellSignals = [];
         this._idleId = 0;
         this._restacking = false;
+        this._layerTargetVisible = true;
 
         // Seed exact system Light/Dark state before building any card
         setSystemPrefersDarkOverride(readSystemPrefersDark(this._interfaceSettings));
@@ -100,8 +101,8 @@ export default class PaneExtension extends Extension {
             this._ensureLayerOrder();
             this._backdropManager?.refreshAll();
             for (const card of this._cards.values())
-                card.updateBackdropOffset();
-            this._syncOverviewVisibility(false);
+                card.updateBackdropOffset(true);
+            this._syncOverviewVisibility(true);
             return GLib.SOURCE_REMOVE;
         });
     }
@@ -141,7 +142,11 @@ export default class PaneExtension extends Extension {
                     parent.set_child_below_sibling(this._layer, firstNormalWindow);
                 }
             } else if (topDesktopActor) {
-                parent.set_child_above_sibling(this._layer, topDesktopActor);
+                const layerIdx = children.indexOf(this._layer);
+                const desktopIdx = children.indexOf(topDesktopActor);
+                if (layerIdx < desktopIdx) {
+                    parent.set_child_above_sibling(this._layer, topDesktopActor);
+                }
             }
         } catch (_e) {
             // Ignore transient hierarchy states
@@ -596,32 +601,66 @@ export default class PaneExtension extends Extension {
         this._snapOverlay?.setAdjustMode(this._settings.get_boolean('adjust-mode'));
     }
 
-    _syncOverviewVisibility(animate = true) {
+    _syncOverviewVisibility(animate = true, forceRestart = false) {
         if (!this._layer)
             return;
         const showInOverview = this._settings.get_boolean('show-in-overview');
-        const inOverview = Main.overview.visible || Main.overview.visibleTarget;
+        const inOverview = Main.overview.visibleTarget;
         const visible = showInOverview || !inOverview;
 
-        this._layer.remove_all_transitions();
-
         if (!animate) {
+            this._layer.remove_all_transitions();
+            this._layerTargetVisible = visible;
             this._layer.opacity = visible ? 255 : 0;
             this._layer.visible = visible;
             return;
         }
 
-        if (visible)
+        // If we are already fading toward the exact same state, let the smooth ease finish!
+        if (!forceRestart && this._layerTargetVisible === visible) {
+            const curTargetOpacity = visible ? 255 : 0;
+            if (this._layer.get_transition('opacity') || this._layer.opacity === curTargetOpacity)
+                return;
+        }
+
+        this._layerTargetVisible = visible;
+        this._layer.remove_all_transitions();
+
+        if (visible && !this._layer.visible) {
+            this._layer.opacity = 0;
             this._layer.show();
+        }
+
+        const duration = visible ? 280 : 150;
+        const mode = visible
+            ? Clutter.AnimationMode.EASE_OUT_CUBIC
+            : Clutter.AnimationMode.EASE_OUT_QUAD;
 
         this._layer.ease({
             opacity: visible ? 255 : 0,
-            duration: 180,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            duration,
+            mode,
             onComplete: () => {
-                if (!visible && this._layer)
+                if (!this._layerTargetVisible && this._layer)
                     this._layer.hide();
             },
+        });
+    }
+
+    _pulseWorkspaceTransition() {
+        if (!this._layer)
+            return;
+        this._ensureLayerOrder();
+        if (!this._layerTargetVisible || Main.overview.visibleTarget)
+            return;
+        // Silky, subtle fade-in settle when switching workspaces quickly — never blinks off/on!
+        this._layer.remove_all_transitions();
+        this._layer.show();
+        this._layer.opacity = Math.min(this._layer.opacity, 110);
+        this._layer.ease({
+            opacity: 255,
+            duration: 280,
+            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
         });
     }
 
@@ -734,7 +773,7 @@ export default class PaneExtension extends Extension {
         ]);
         this._shellSignals.push([
             global.window_manager,
-            global.window_manager.connect('switch-workspace', () => this._ensureLayerOrder()),
+            global.window_manager.connect('switch-workspace', () => this._pulseWorkspaceTransition()),
         ]);
 
         this._shellSignals.push([
@@ -752,8 +791,8 @@ export default class PaneExtension extends Extension {
                 this._ensureLayerOrder();
                 this._backdropManager?.refreshAll();
                 for (const card of this._cards.values())
-                    card.updateBackdropOffset();
-                this._syncOverviewVisibility(false);
+                    card.updateBackdropOffset(true);
+                this._syncOverviewVisibility(true);
             }),
         ]);
         this._shellSignals.push([
@@ -768,7 +807,8 @@ export default class PaneExtension extends Extension {
             Main.overview,
             Main.overview.connect('hidden', () => {
                 this._ensureLayerOrder();
-                this._syncOverviewVisibility(false);
+                // Smoothly continue/ensure fade-in instead of snapping opacity to 255!
+                this._syncOverviewVisibility(true);
             }),
         ]);
     }
