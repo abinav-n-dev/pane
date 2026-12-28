@@ -1,4 +1,5 @@
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 import Cairo from 'gi://cairo';
@@ -652,21 +653,19 @@ export const GlassCard = GObject.registerClass({
     }
 
     _flushPendingDragMove() {
-        this._dragTickId = 0;
         if (!this._dragging || !this._dragMoved || !this._pendingDragPos || this._destroyed)
-            return GLib.SOURCE_REMOVE;
+            return;
 
         const { x: rawX, y: rawY } = this._pendingDragPos;
         this._pendingDragPos = null;
 
-        // Moves card 1:1 with cursor ONCE per frame; notify::x/y updates glass slice once!
+        // Moves card 1:1 with cursor; notify::x/y updates glass slice once!
         this.set_position(rawX, rawY);
 
         if ((this._settings.get_boolean('snap-to-grid') || this._settings.get_boolean('adjust-mode')) && this._onDragSnap) {
             const snap = this._onDragSnap(this._widgetId, rawX, rawY, this.width, this.height, this._lastSnapState);
             this._lastSnapState = snap;
         }
-        return GLib.SOURCE_REMOVE;
     }
 
     _onCardCapturedEvent(event) {
@@ -755,10 +754,16 @@ export const GlassCard = GObject.registerClass({
                 const rawX = Math.max(localMinX, Math.min(localMaxX, Math.round(this._dragOriginX + dx)));
                 const rawY = Math.max(localMinY, Math.min(localMaxY, Math.round(this._dragOriginY + dy)));
 
-                // Update position smoothly immediately if no frame flush pending; coalesce rapid bursts!
+                // Instant first move; coalesce ultra-rapid bursts to the next frame for zero lag
                 this._pendingDragPos = { x: rawX, y: rawY };
                 if (!this._dragTickId) {
-                    this._dragTickId = GLib.timeout_add(GLib.PRIORITY_DEFAULT_IDLE, 8, () => this._flushPendingDragMove());
+                    this._flushPendingDragMove();
+                    this._dragTickId = GLib.timeout_add(GLib.PRIORITY_HIGH_IDLE, 6, () => {
+                        this._dragTickId = 0;
+                        if (this._pendingDragPos)
+                            this._flushPendingDragMove();
+                        return GLib.SOURCE_REMOVE;
+                    });
                 }
                 return Clutter.EVENT_STOP;
             }

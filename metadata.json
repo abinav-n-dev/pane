@@ -9,8 +9,8 @@
     "51"
   ],
   "settings-schema": "org.gnome.shell.extensions.pane",
-  "version": 4,
-  "version-name": "1.0.3",
+  "version": 5,
+  "version-name": "1.0.4",
   "url": "https://github.com/abinav-n-dev/pane",
   "session-modes": [
     "user"
