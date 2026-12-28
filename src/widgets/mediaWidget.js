@@ -8,9 +8,49 @@ import St from 'gi://St';
 const MPRIS_PREFIX = 'org.mpris.MediaPlayer2.';
 const MPRIS_PATH = '/org/mpris/MediaPlayer2';
 const DBUS_PROPS_IFACE = 'org.freedesktop.DBus.Properties';
+const MPRIS_ROOT_IFACE = 'org.mpris.MediaPlayer2';
 const MPRIS_PLAYER_IFACE = 'org.mpris.MediaPlayer2.Player';
 
 const ART_CACHE_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'pane-widgets', 'art']);
+
+/**
+ * Unwraps nested GLib.Variant values the same way GNOME Shell's mpris.js does.
+ * Gio.DBus `deep_unpack()` only unwraps the outer a{sv} dictionary, leaving each
+ * value wrapped in its own GLib.Variant — calling String() directly on it would
+ * produce `[object variant of type "s"]`.
+ */
+function unpackVariant(value) {
+    let cur = value;
+    for (let i = 0; i < 4 && cur && typeof cur === 'object'; i++) {
+        if (typeof cur.deepUnpack === 'function')
+            cur = cur.deepUnpack();
+        else if (typeof cur.deep_unpack === 'function')
+            cur = cur.deep_unpack();
+        else if (typeof cur.unpack === 'function')
+            cur = cur.unpack();
+        else
+            break;
+    }
+    return cur;
+}
+
+function asString(value) {
+    const u = unpackVariant(value);
+    if (typeof u === 'string')
+        return u;
+    if (Array.isArray(u))
+        return u.map(unpackVariant).filter(v => typeof v === 'string').join(', ');
+    return '';
+}
+
+function asNumber(value) {
+    const u = unpackVariant(value);
+    if (typeof u === 'number' && Number.isFinite(u))
+        return u;
+    if (typeof u === 'bigint')
+        return Number(u);
+    return 0;
+}
 
 function formatDuration(microseconds) {
     if (!microseconds || microseconds <= 0)
@@ -26,6 +66,28 @@ function formatDuration(microseconds) {
     return `0:${String(secs).padStart(2, '0')}`;
 }
 
+export function parseMprisMetadata(rawMetadata) {
+    const meta = {};
+    const outer = unpackVariant(rawMetadata);
+    if (outer && typeof outer === 'object' && !Array.isArray(outer)) {
+        for (const key in outer)
+            meta[key] = unpackVariant(outer[key]);
+    }
+
+    const title = asString(meta['xesam:title']).trim();
+    const rawArtist = meta['xesam:artist'];
+    let artist = '';
+    if (Array.isArray(rawArtist))
+        artist = rawArtist.map(a => asString(a).trim()).filter(Boolean).join(', ');
+    else
+        artist = asString(rawArtist).trim();
+
+    const artUrl = asString(meta['mpris:artUrl']).trim();
+    const lengthUs = Math.max(0, asNumber(meta['mpris:length']));
+
+    return { title, artist, artUrl, lengthUs };
+}
+
 export class MediaWidget {
     constructor(contentBox, settings, onVisibilityHint, card = null) {
         this._contentBox = contentBox;
@@ -36,13 +98,13 @@ export class MediaWidget {
 
         this._players = new Map();
         this._activeBus = null;
-        this._currentArtUrl = '';
+        this._currentArtKey = '';
         this._positionUs = 0;
         this._lengthUs = 0;
         this._status = 'Stopped';
         this._lastFrac = 0;
 
-        this._session = new Soup.Session({ timeout: 8 });
+        this._session = new Soup.Session({ timeout: 10 });
         this._cancellable = new Gio.Cancellable();
         this._dbusSignals = [];
         this._timerId = 0;
@@ -67,18 +129,24 @@ export class MediaWidget {
         });
         this._root.add_child(topRow);
 
-        this._artBox = new St.Bin({
-            style_class: 'pane-media-art',
-            width: 52,
-            height: 52,
-            clip_to_allocation: true,
-            child: new St.Icon({
-                icon_name: 'audio-x-generic-symbolic',
-                icon_size: 22,
-                style_class: 'pane-media-fallback-icon',
+        this._artBtn = new St.Button({
+            can_focus: false,
+            style: 'background-color: transparent; padding: 0; border: none;',
+            child: new St.Bin({
+                style_class: 'pane-media-art',
+                width: 52,
+                height: 52,
+                clip_to_allocation: true,
+                child: new St.Icon({
+                    icon_name: 'audio-x-generic-symbolic',
+                    icon_size: 22,
+                    style_class: 'pane-media-fallback-icon',
+                }),
             }),
         });
-        topRow.add_child(this._artBox);
+        this._artBox = this._artBtn.child;
+        this._artBtn.connect('clicked', () => this._raiseActivePlayer());
+        topRow.add_child(this._artBtn);
 
         topRow.add_child(new St.Widget({ x_expand: true }));
 
@@ -297,6 +365,33 @@ export class MediaWidget {
             }
         );
 
+        // Read nice Identity (e.g. "Spotify", "Firefox", "Google Chrome") like GNOME does
+        Gio.DBus.session.call(
+            busName,
+            MPRIS_PATH,
+            DBUS_PROPS_IFACE,
+            'Get',
+            GLib.Variant.new('(ss)', [MPRIS_ROOT_IFACE, 'Identity']),
+            GLib.VariantType.new('(v)'),
+            Gio.DBusCallFlags.NONE,
+            3000,
+            this._cancellable,
+            (conn, res) => {
+                if (this._destroyed) return;
+                try {
+                    const [v] = conn.call_finish(res).deep_unpack();
+                    const ident = asString(v).trim();
+                    if (ident) {
+                        entry.identity = ident;
+                        if (this._activeBus === busName)
+                            this._selectBestPlayer();
+                    }
+                } catch (_e) {
+                    // Keep fallback identity
+                }
+            }
+        );
+
         this._fetchPlayerProperties(busName);
     }
 
@@ -337,23 +432,21 @@ export class MediaWidget {
     }
 
     _applyPropsToEntry(entry, props) {
-        if (props.PlaybackStatus)
-            entry.status = props.PlaybackStatus.unpack ? props.PlaybackStatus.unpack() : props.PlaybackStatus;
-        if (props.Position !== undefined) {
-            const p = props.Position.unpack ? props.Position.unpack() : props.Position;
-            if (typeof p === 'number')
-                entry.positionUs = p;
+        if (!props || typeof props !== 'object')
+            return;
+        if (props.PlaybackStatus !== undefined) {
+            const st = asString(props.PlaybackStatus);
+            if (st) entry.status = st;
         }
-        if (props.Metadata) {
-            const meta = props.Metadata.deep_unpack ? props.Metadata.deep_unpack() : props.Metadata;
-            if (meta && typeof meta === 'object') {
-                entry.title = meta['xesam:title'] ? String(meta['xesam:title']) : '';
-                const artists = meta['xesam:artist'];
-                entry.artist = Array.isArray(artists) ? artists.join(', ') : (artists ? String(artists) : '');
-                entry.artUrl = meta['mpris:artUrl'] ? String(meta['mpris:artUrl']) : '';
-                const len = meta['mpris:length'];
-                entry.lengthUs = typeof len === 'number' ? len : 0;
-            }
+        if (props.Position !== undefined) {
+            entry.positionUs = Math.max(0, asNumber(props.Position));
+        }
+        if (props.Metadata !== undefined) {
+            const parsed = parseMprisMetadata(props.Metadata);
+            entry.title = parsed.title;
+            entry.artist = parsed.artist;
+            entry.artUrl = parsed.artUrl;
+            entry.lengthUs = parsed.lengthUs;
         }
     }
 
@@ -411,9 +504,11 @@ export class MediaWidget {
         this._lengthUs = entry.lengthUs;
         this._positionUs = entry.positionUs;
 
-        const srcText = entry.artist || (entry.identity.charAt(0).toUpperCase() + entry.identity.slice(1));
-        this._sourceLabel.set_text(srcText);
-        this._titleLabel.set_text(entry.title || 'Unknown Track');
+        const fallbackApp = entry.identity
+            ? (entry.identity.charAt(0).toUpperCase() + entry.identity.slice(1))
+            : 'Media';
+        this._sourceLabel.set_text(entry.artist || fallbackApp);
+        this._titleLabel.set_text(entry.title || 'Unknown Title');
 
         const playing = entry.status === 'Playing';
         this._playIcon.set_icon_name(playing ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic');
@@ -426,9 +521,10 @@ export class MediaWidget {
         const frac = entry.lengthUs > 0 ? Math.max(0, Math.min(1, entry.positionUs / entry.lengthUs)) : 0;
         this._updateProgressBar(frac);
 
-        if (entry.artUrl !== this._currentArtUrl) {
-            this._currentArtUrl = entry.artUrl;
-            this._loadArt(entry.artUrl);
+        const artKey = `${entry.artUrl}|${entry.title}`;
+        if (artKey !== this._currentArtKey) {
+            this._currentArtKey = artKey;
+            this._loadArt(entry.artUrl, artKey);
         }
     }
 
@@ -439,7 +535,7 @@ export class MediaWidget {
     }
 
     _setFallbackArt() {
-        this._currentArtUrl = '';
+        this._currentArtKey = '';
         this._artBox.set_style(null);
         this._artBox.set_child(new St.Icon({
             icon_name: 'audio-x-generic-symbolic',
@@ -453,12 +549,15 @@ export class MediaWidget {
             this._setFallbackArt();
             return;
         }
-        const escaped = filePath.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const uri = Gio.File.new_for_path(filePath).get_uri();
+        const escaped = uri.replace(/"/g, '\\"');
         this._artBox.set_child(null);
-        this._artBox.set_style(`background-image: url('file://${escaped}'); background-size: cover; background-position: center;`);
+        this._artBox.set_style(
+            `background-image: url("${escaped}"); background-size: cover; background-position: center;`
+        );
     }
 
-    _loadArt(url) {
+    _loadArt(url, artKey) {
         if (!url) {
             this._setFallbackArt();
             return;
@@ -472,18 +571,37 @@ export class MediaWidget {
             }
             return;
         }
+        if (url.startsWith('data:image/')) {
+            try {
+                const comma = url.indexOf(',');
+                if (comma > 0 && url.slice(0, comma).includes('base64')) {
+                    const bytes = GLib.base64_decode(url.slice(comma + 1));
+                    GLib.mkdir_with_parents(ART_CACHE_DIR, 0o755);
+                    const hash = GLib.compute_checksum_for_string(GLib.ChecksumType.MD5, artKey, -1);
+                    const dest = GLib.build_filenamev([ART_CACHE_DIR, `${hash}.img`]);
+                    GLib.file_set_contents(dest, bytes);
+                    this._applyArtFile(dest);
+                    return;
+                }
+            } catch (_e) {
+                // Fall through to fallback
+            }
+            this._setFallbackArt();
+            return;
+        }
         if (url.startsWith('http://') || url.startsWith('https://')) {
             const msg = Soup.Message.new('GET', url);
             if (!msg) {
                 this._setFallbackArt();
                 return;
             }
+            msg.request_headers.append('User-Agent', 'Pane/1.0');
             this._session?.send_and_read_async(
                 msg,
                 GLib.PRIORITY_DEFAULT,
                 this._cancellable,
                 (session, res) => {
-                    if (this._destroyed || url !== this._currentArtUrl)
+                    if (this._destroyed || artKey !== this._currentArtKey)
                         return;
                     try {
                         const bytes = session.send_and_read_finish(res);
@@ -504,6 +622,23 @@ export class MediaWidget {
             return;
         }
         this._setFallbackArt();
+    }
+
+    _raiseActivePlayer() {
+        if (!this._activeBus || this._destroyed)
+            return;
+        Gio.DBus.session.call(
+            this._activeBus,
+            MPRIS_PATH,
+            MPRIS_ROOT_IFACE,
+            'Raise',
+            null,
+            null,
+            Gio.DBusCallFlags.NONE,
+            2000,
+            this._cancellable,
+            () => {}
+        );
     }
 
     _sendPlayerCommand(method) {
@@ -550,8 +685,8 @@ export class MediaWidget {
                     if (this._destroyed) return;
                     try {
                         const [v] = conn.call_finish(res).deep_unpack();
-                        const pos = v.unpack ? v.unpack() : v;
-                        if (typeof pos === 'number' && this._lengthUs > 0) {
+                        const pos = asNumber(v);
+                        if (pos >= 0 && this._lengthUs > 0) {
                             this._positionUs = pos;
                             this._updateProgressBar(pos / this._lengthUs);
                             this._pillLabel.set_text(formatDuration(Math.max(0, this._lengthUs - pos)) || 'Pause');
@@ -566,8 +701,7 @@ export class MediaWidget {
     }
 
     onThemeChanged() {
-        // CSS classes update automatically on GlassCard; re-sync fallback icon cleanly
-        if (!this._currentArtUrl)
+        if (!this._currentArtKey)
             this._setFallbackArt();
     }
 
