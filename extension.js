@@ -226,6 +226,7 @@ export default class PaneExtension extends Extension {
         if (didSnap) {
             this._snapOverlay?.triggerSnapPulse({ x: moving.x, y: moving.y, width, height });
         }
+        this._snapOverlay?.raiseOverlays?.();
         return moving;
     }
 
@@ -233,7 +234,13 @@ export default class PaneExtension extends Extension {
         const entries = [];
         for (const [id, card] of this._cards.entries()) {
             if (card.visible && !card._destroyed) {
-                entries.push({ id, x: card.x, y: card.y, width: card.width, height: card.height });
+                entries.push({
+                    id,
+                    x: card.targetX ?? card.x,
+                    y: card.targetY ?? card.y,
+                    width: card.width,
+                    height: card.height,
+                });
             }
         }
         const bounds = this._getWorkareaBounds();
@@ -246,7 +253,7 @@ export default class PaneExtension extends Extension {
             if (!card || card._destroyed) continue;
             saved[id] = { x: pos.x, y: pos.y };
             if (animate)
-                card.animateTo(pos.x, pos.y, { spring: false, duration: 260, scale: 1.0 });
+                card.animateTo(pos.x, pos.y, { spring: false, duration: 220 });
             else
                 card.setCardGeometry(pos.x, pos.y, card.width, card.height);
         }

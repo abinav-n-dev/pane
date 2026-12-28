@@ -348,87 +348,70 @@ export function computeDropLayout(movingId, dropRect, others, bounds, gap = 14) 
     };
 }
 
+const CANONICAL_ORDER = ['calendar', 'worldClock', 'weather', 'vitals', 'media', 'notes', 'spotlight'];
+
 /**
- * Reflows visible widgets into clean, non-overlapping auto-spaced rows while
- * preserving the user's rough top-to-bottom, left-to-right arrangement.
- * Also used automatically when removing a widget to smoothly fill vacated space!
+ * One-click, 100% idempotent macOS bento-style packer!
+ * Packs all visible widgets into clean, balanced, gap-aligned rows (556px cluster
+ * width = 176 + 14 + 366). Clicking Tidy Up a second time moves ZERO pixels!
  */
 export function computeAutoSpacedLayout(entries, bounds, gap = 14) {
     if (!entries || entries.length === 0)
         return {};
 
-    const sorted = [...entries].sort((a, b) => a.y - b.y || a.x - b.x);
-    const rows = [];
-    const rowTolerance = 72;
+    // Canonical order guarantees 100% determinism and 1-click idempotency
+    const rank = id => {
+        const idx = CANONICAL_ORDER.indexOf(id);
+        return idx >= 0 ? idx : 99;
+    };
+    const sorted = [...entries].sort((a, b) => rank(a.id) - rank(b.id) || String(a.id).localeCompare(String(b.id)));
 
-    for (const item of sorted) {
-        const itemMidY = item.y + item.height / 2;
-        let targetRow = rows.find(r => Math.abs(r.midY - itemMidY) <= rowTolerance);
-        if (!targetRow) {
-            targetRow = { midY: itemMidY, items: [] };
-            rows.push(targetRow);
-        }
-        targetRow.items.push(item);
-        targetRow.midY = targetRow.items.reduce((s, it) => s + (it.y + it.height / 2), 0) / targetRow.items.length;
-    }
-
-    rows.sort((a, b) => a.midY - b.midY);
-
-    const maxRowWidth = Math.max(200, bounds.maxX - bounds.minX);
-    const wrappedRows = [];
-    for (const row of rows) {
-        row.items.sort((a, b) => a.x - b.x);
-        let curRow = [];
-        let curW = 0;
-        for (const item of row.items) {
-            const needed = curRow.length === 0 ? item.width : curW + gap + item.width;
-            if (curRow.length > 0 && needed > maxRowWidth) {
-                wrappedRows.push(curRow);
-                curRow = [item];
-                curW = item.width;
-            } else {
-                curRow.push(item);
-                curW = needed;
-            }
-        }
-        if (curRow.length > 0)
-            wrappedRows.push(curRow);
-    }
+    const availW = Math.max(200, bounds.maxX - bounds.minX);
+    const widestItem = Math.max(...sorted.map(e => e.width));
+    const shelfWidth = Math.min(availW, Math.max(widestItem, 556 + Math.max(0, gap - 14)));
 
     const result = {};
+    const placed = [];
+    let colStartX = bounds.minX;
+    let cursorX = colStartX;
     let cursorY = bounds.minY;
-    let columnStartX = bounds.minX;
-    let columnMaxW = 0;
+    let rowHeight = 0;
+    let colMaxW = 0;
 
-    for (const row of wrappedRows) {
-        const rowHeight = Math.max(...row.map(it => it.height));
-        const rowWidth = row.reduce((acc, it, idx) => acc + it.width + (idx > 0 ? gap : 0), 0);
+    for (const item of sorted) {
+        // cursorX already includes trailing `gap` when not at row start!
+        const neededW = (cursorX - colStartX) + item.width;
+        if (cursorX > colStartX && neededW > shelfWidth) {
+            colMaxW = Math.max(colMaxW, cursorX - colStartX - gap);
+            cursorX = colStartX;
+            cursorY += rowHeight + gap;
+            rowHeight = 0;
+        }
 
-        // If this row would overflow vertically, wrap neatly into a new column instead of overlapping!
-        if (cursorY > bounds.minY && cursorY + rowHeight > bounds.maxY) {
+        // Start a new column only if the screen is too short vertically
+        if (cursorY > bounds.minY && cursorY + item.height > bounds.maxY) {
+            colStartX += Math.max(colMaxW, shelfWidth) + gap;
+            cursorX = colStartX;
             cursorY = bounds.minY;
-            columnStartX += columnMaxW + gap;
-            columnMaxW = 0;
+            rowHeight = 0;
+            colMaxW = 0;
         }
 
-        let cursorX = columnStartX;
-        for (const item of row) {
-            const x = Math.max(bounds.minX, Math.min(bounds.maxX - item.width, Math.round(cursorX)));
-            const y = Math.max(bounds.minY, Math.min(bounds.maxY - item.height, Math.round(cursorY)));
-            result[item.id] = { x, y };
-            cursorX += item.width + gap;
+        const x = Math.round(Math.max(bounds.minX, Math.min(bounds.maxX - item.width, cursorX)));
+        const y = Math.round(Math.max(bounds.minY, Math.min(bounds.maxY - item.height, cursorY)));
+        const rect = { id: item.id, x, y, width: item.width, height: item.height };
+
+        if (placed.some(p => rectsOverlap(rect, p, 0))) {
+            const slot = findBestSlot({ width: item.width, height: item.height }, placed, bounds, gap, { x, y });
+            rect.x = slot.x;
+            rect.y = slot.y;
         }
-        columnMaxW = Math.max(columnMaxW, rowWidth);
-        cursorY += rowHeight + gap;
+
+        placed.push(rect);
+        result[item.id] = { x: rect.x, y: rect.y };
+        cursorX = rect.x + item.width + gap;
+        rowHeight = Math.max(rowHeight, item.height);
     }
 
-    // Final mathematical guarantee: zero overlaps even in extreme screen heights
-    const placedCheck = entries.map(e => ({
-        id: e.id,
-        x: result[e.id].x,
-        y: result[e.id].y,
-        width: e.width,
-        height: e.height,
-    }));
-    return resolveAllOverlaps(placedCheck, bounds, gap);
+    return result;
 }

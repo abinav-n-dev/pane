@@ -216,7 +216,18 @@ export class BackdropManager {
 
         actor.add_child(clone);
 
-        const slice = { actor, clone, blurEffect: null, overrideBlur: null };
+        const slice = {
+            actor,
+            clone,
+            blurEffect: null,
+            overrideBlur: null,
+            lastX: Math.round(cardX),
+            lastY: Math.round(cardY),
+            lastW: Math.round(width),
+            lastH: Math.round(height),
+            lastMonW: mon.width,
+            lastMonH: mon.height,
+        };
         this._applyBlurToSlice(slice);
         this._slices.add(slice);
         return slice;
@@ -225,11 +236,28 @@ export class BackdropManager {
     updateSlice(slice, cardX, cardY, width, height) {
         if (!slice || !slice.actor || !slice.clone)
             return;
+        const rx = Math.round(cardX);
+        const ry = Math.round(cardY);
+        const rw = Math.round(width);
+        const rh = Math.round(height);
         const mon = this.monitor;
-        slice.actor.set_size(width, height);
-        slice.clone.set_position(-Math.round(cardX), -Math.round(cardY));
-        slice.clone.set_size(mon.width, mon.height);
-        slice.actor.queue_redraw();
+
+        if (slice.lastW !== rw || slice.lastH !== rh) {
+            slice.actor.set_size(rw, rh);
+            slice.lastW = rw;
+            slice.lastH = rh;
+        }
+        if (slice.lastMonW !== mon.width || slice.lastMonH !== mon.height) {
+            slice.clone.set_size(mon.width, mon.height);
+            slice.lastMonW = mon.width;
+            slice.lastMonH = mon.height;
+        }
+        if (slice.lastX !== rx || slice.lastY !== ry) {
+            slice.clone.set_position(-rx, -ry);
+            slice.lastX = rx;
+            slice.lastY = ry;
+            slice.actor.queue_redraw();
+        }
     }
 
     removeSlice(slice) {

@@ -16,7 +16,7 @@ export { getSystemPrefersDark };
 export { isLightThemeActive as isLightGlassActive };
 export { resolveTheme as resolveGlassParams };
 
-const SHADOW_PAD = 28;
+const SHADOW_PAD = 36;
 
 const STYLE_MENU_ITEMS = [
     { id: 'liquid', label: 'Liquid Glass (Auto)' },
@@ -102,6 +102,8 @@ export const GlassCard = GObject.registerClass({
         this._title = title;
         this._baseWidth = width;
         this._baseHeight = height;
+        this._targetX = Math.round(x);
+        this._targetY = Math.round(y);
         this._settings = settings;
         this._backdropManager = backdropManager;
         this._onDragSnap = onDragSnap;
@@ -129,8 +131,12 @@ export const GlassCard = GObject.registerClass({
         this._menu = null;
         this._menuManager = null;
         this._styleItems = new Map();
+        this._lastBackdropX = Math.round(x);
+        this._lastBackdropY = Math.round(y);
+        this._pendingDragPos = null;
+        this._dragTickId = 0;
 
-        // 1. Soft multi-layered drop shadow
+        // 1. Soft Gaussian-feathered drop shadow with interior cutout (never darkens glass!)
         this._shadowArea = new St.DrawingArea({
             x: -SHADOW_PAD,
             y: -SHADOW_PAD,
@@ -182,15 +188,14 @@ export const GlassCard = GObject.registerClass({
         });
         this.add_child(this.bodyBox);
 
-        // Keep blurred backdrop slice pixel-locked during ANY animation (spring settle,
-        // neighbor slide, or add/remove compaction)!
+        // Sync blurred backdrop ONCE per integer coordinate change during animations
         this._posXId = this.connect('notify::x', () => this.updateBackdropOffset());
         this._posYId = this.connect('notify::y', () => this.updateBackdropOffset());
 
         // 5. Right-click menu
         this._setupMenu();
 
-        // 6. Capture-phase drag & right-click so widgets respond EVERYWHERE
+        // 6. Capture-phase drag & right-click
         this._cardCaptureId = this.connect('captured-event', (_actor, event) => this._onCardCapturedEvent(event));
         this._unmapId = this.connect('notify::mapped', () => {
             if (!this.mapped)
@@ -212,6 +217,14 @@ export const GlassCard = GObject.registerClass({
         return this._baseHeight;
     }
 
+    get targetX() {
+        return this._targetX;
+    }
+
+    get targetY() {
+        return this._targetY;
+    }
+
     get theme() {
         return this._theme;
     }
@@ -231,14 +244,14 @@ export const GlassCard = GObject.registerClass({
             return;
         this.remove_all_transitions();
         this.opacity = 0;
-        this.scale_x = 0.90;
-        this.scale_y = 0.90;
+        this.scale_x = 0.92;
+        this.scale_y = 0.92;
         this.ease({
             opacity: 255,
             scale_x: 1.0,
             scale_y: 1.0,
-            duration: 280,
-            mode: Clutter.AnimationMode.EASE_OUT_BACK,
+            duration: 240,
+            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
         });
     }
 
@@ -251,31 +264,39 @@ export const GlassCard = GObject.registerClass({
         this.remove_all_transitions();
         this.ease({
             opacity: 0,
-            scale_x: 0.90,
-            scale_y: 0.90,
-            duration: 180,
+            scale_x: 0.92,
+            scale_y: 0.92,
+            duration: 160,
             mode: Clutter.AnimationMode.EASE_IN_QUAD,
             onComplete: () => onComplete?.(),
         });
     }
 
-    animateTo(x, y, { spring = false, duration = 230, scale = 1.0 } = {}) {
+    animateTo(x, y, { spring = false, duration = 200 } = {}) {
         if (this._destroyed)
             return;
         const rx = Math.round(x);
         const ry = Math.round(y);
+        this._targetX = rx;
+        this._targetY = ry;
+
+        if (Math.round(this.x) === rx && Math.round(this.y) === ry) {
+            this.remove_all_transitions();
+            this.set_position(rx, ry);
+            this.updateBackdropOffset(true);
+            return;
+        }
+
         this.remove_all_transitions();
         this.ease({
             x: rx,
             y: ry,
-            scale_x: scale,
-            scale_y: scale,
             duration,
             mode: spring ? Clutter.AnimationMode.EASE_OUT_BACK : Clutter.AnimationMode.EASE_OUT_CUBIC,
             onComplete: () => {
                 if (!this._destroyed) {
                     this.set_position(rx, ry);
-                    this.updateBackdropOffset();
+                    this.updateBackdropOffset(true);
                 }
             },
         });
@@ -353,6 +374,11 @@ export const GlassCard = GObject.registerClass({
         );
     }
 
+    /**
+     * Smooth 22-pass Gaussian-falloff elevation shadow painted strictly OUTSIDE
+     * the card silhouette (DEST_OUT interior cutout) so translucent Liquid Glass
+     * and Transparent cards never look muddy or banded!
+     */
     _paintShadow(area) {
         const cr = area.get_context();
         try {
@@ -364,59 +390,78 @@ export const GlassCard = GObject.registerClass({
                 return;
 
             cr.setOperator(Cairo.Operator.OVER);
-            const r = Math.min(this._settings.get_int('corner-radius'), Math.max(0, (aw - SHADOW_PAD * 2) / 2));
             const w = Math.max(1, aw - SHADOW_PAD * 2);
             const h = Math.max(1, ah - SHADOW_PAD * 2);
             const ox = SHADOW_PAD;
             const oy = SHADOW_PAD;
+            const r = Math.min(this._settings.get_int('corner-radius'), w / 2, h / 2);
             const isLight = this._theme?.isLight ?? false;
             const isPaper = this._theme?.isPaper ?? false;
             const isTrans = this._theme?.isTransparent ?? false;
-            const lift = this._dragMoved ? 1.55 : 1.0;
 
-            let layers;
-            if (isPaper && isLight) {
-                layers = [
-                    { expand: 14, dy: 10 * lift, alpha: 0.032 * lift },
-                    { expand: 9, dy: 7 * lift, alpha: 0.046 * lift },
-                    { expand: 5, dy: 4.5 * lift, alpha: 0.062 * lift },
-                    { expand: 2, dy: 2.5 * lift, alpha: 0.068 * lift },
-                    { expand: 0.5, dy: 1 * lift, alpha: 0.060 },
-                ];
-            } else if (isTrans) {
-                layers = [
-                    { expand: 8, dy: 5 * lift, alpha: 0.025 * lift },
-                    { expand: 3, dy: 2 * lift, alpha: 0.040 * lift },
-                ];
+            // Total ambient strength (kept airy & refined like macOS)
+            let peakAlpha = 0.011;
+            let blurRadius = 24;
+            let dy = 8;
+            if (isTrans) {
+                peakAlpha = 0.0055;
+                blurRadius = 18;
+                dy = 5;
+            } else if (isPaper && isLight) {
+                peakAlpha = 0.010;
+                blurRadius = 24;
+                dy = 8;
             } else if (isLight) {
-                layers = [
-                    { expand: 12, dy: 9 * lift, alpha: 0.042 * lift },
-                    { expand: 7, dy: 6 * lift, alpha: 0.062 * lift },
-                    { expand: 3, dy: 3 * lift, alpha: 0.072 * lift },
-                    { expand: 1, dy: 1.5 * lift, alpha: 0.065 },
-                ];
-            } else {
-                layers = [
-                    { expand: 14, dy: 10 * lift, alpha: 0.055 * lift },
-                    { expand: 9, dy: 7 * lift, alpha: 0.082 * lift },
-                    { expand: 5, dy: 4 * lift, alpha: 0.105 * lift },
-                    { expand: 2, dy: 2 * lift, alpha: 0.115 * lift },
-                    { expand: 0.5, dy: 1 * lift, alpha: 0.095 },
-                ];
+                peakAlpha = 0.0095;
+                blurRadius = 22;
+                dy = 7;
+            } else if (isPaper) {
+                peakAlpha = 0.016;
+                blurRadius = 26;
+                dy = 9;
             }
 
-            for (const layer of layers) {
+            // Smooth Gaussian-feathered ambient halo (zero visible onion rings!)
+            const steps = 22;
+            for (let i = steps; i >= 1; i--) {
+                const t = i / steps; // 1.0 outer -> 0.0 inner
+                const expand = t * blurRadius;
+                const falloff = Math.exp(-t * t * 3.1);
+                const alpha = peakAlpha * (0.35 + 1.65 * falloff);
                 drawRoundedRectPath(
                     cr,
-                    ox - layer.expand,
-                    oy - layer.expand + layer.dy,
-                    w + layer.expand * 2,
-                    h + layer.expand * 2,
-                    r + layer.expand
+                    ox - expand,
+                    oy - expand + dy * (0.45 + 0.55 * t),
+                    w + expand * 2,
+                    h + expand * 2,
+                    r + expand * 0.92
                 );
-                cr.setSourceRGBA(0.01, 0.02, 0.06, Math.min(0.32, layer.alpha));
+                cr.setSourceRGBA(0.01, 0.02, 0.06, alpha);
                 cr.fill();
             }
+
+            // Tight soft contact shadow right under bottom edge
+            for (let i = 6; i >= 1; i--) {
+                const t = i / 6;
+                const expand = t * 5;
+                const alpha = (isTrans ? 0.008 : (isLight ? 0.014 : 0.020)) * (1 - t * 0.55);
+                drawRoundedRectPath(
+                    cr,
+                    ox - expand * 0.5,
+                    oy + 1.5 + t * 2.0,
+                    w + expand,
+                    h + expand * 0.6,
+                    r + expand * 0.5
+                );
+                cr.setSourceRGBA(0.0, 0.01, 0.04, alpha);
+                cr.fill();
+            }
+
+            // Cleanly cut out card interior so translucent glass stays bright & pure!
+            cr.setOperator(Cairo.Operator.DEST_OUT);
+            drawRoundedRectPath(cr, ox + 0.5, oy + 0.5, w - 1, h - 1, Math.max(0, r - 0.5));
+            cr.setSourceRGBA(0, 0, 0, 1);
+            cr.fill();
         } finally {
             cr.$dispose();
         }
@@ -486,43 +531,44 @@ export const GlassCard = GObject.registerClass({
                 if (isLight) {
                     grad.addColorStopRGBA(0.0, 1.0, 1.0, 1.0, 0.95 * s);
                     grad.addColorStopRGBA(0.38, 1.0, 1.0, 1.0, 0.36 * s);
-                    grad.addColorStopRGBA(0.58, 0.10, 0.14, 0.24, 0.14 * s);
-                    grad.addColorStopRGBA(0.84, 1.0, 1.0, 1.0, 0.42 * s);
-                    grad.addColorStopRGBA(1.0, 1.0, 1.0, 1.0, 0.80 * s);
+                    grad.addColorStopRGBA(0.58, 0.10, 0.14, 0.24, 0.12 * s);
+                    grad.addColorStopRGBA(0.84, 1.0, 1.0, 1.0, 0.40 * s);
+                    grad.addColorStopRGBA(1.0, 1.0, 1.0, 1.0, 0.78 * s);
                 } else {
-                    grad.addColorStopRGBA(0.0, 1.0, 1.0, 1.0, 0.78 * s);
-                    grad.addColorStopRGBA(0.28, 0.94, 0.97, 1.0, 0.26 * s);
-                    grad.addColorStopRGBA(0.52, 0.90, 0.94, 1.0, 0.09 * s);
-                    grad.addColorStopRGBA(0.78, 0.94, 0.96, 1.0, 0.28 * s);
-                    grad.addColorStopRGBA(1.0, 1.0, 1.0, 1.0, 0.60 * s);
+                    grad.addColorStopRGBA(0.0, 1.0, 1.0, 1.0, 0.76 * s);
+                    grad.addColorStopRGBA(0.28, 0.94, 0.97, 1.0, 0.24 * s);
+                    grad.addColorStopRGBA(0.52, 0.90, 0.94, 1.0, 0.08 * s);
+                    grad.addColorStopRGBA(0.78, 0.94, 0.96, 1.0, 0.26 * s);
+                    grad.addColorStopRGBA(1.0, 1.0, 1.0, 1.0, 0.56 * s);
                 }
                 cr.setSource(grad);
-                cr.setLineWidth(t.isTransparent ? 1.0 : 1.25);
+                cr.setLineWidth(t.isTransparent ? 1.0 : 1.2);
                 cr.stroke();
 
                 if (!t.isTransparent) {
                     drawRoundedRectPath(cr, 1.9, 1.9, w - 3.8, h - 3.8, Math.max(2, r - 1.6));
-                    cr.setSourceRGBA(1.0, 1.0, 1.0, (isLight ? 0.22 : 0.10) * s);
+                    cr.setSourceRGBA(1.0, 1.0, 1.0, (isLight ? 0.20 : 0.09) * s);
                     cr.setLineWidth(0.7);
                     cr.stroke();
                 }
             } else if (paintedCustom) {
                 drawRoundedRectPath(cr, 0.6, 0.6, w - 1.2, h - 1.2, Math.max(2, r - 0.5));
                 const grad = new Cairo.LinearGradient(0, 0, w, h);
-                grad.addColorStopRGBA(0.0, 1.0, 1.0, 1.0, 0.36);
+                grad.addColorStopRGBA(0.0, 1.0, 1.0, 1.0, 0.34);
                 grad.addColorStopRGBA(0.5, 1.0, 1.0, 1.0, 0.08);
-                grad.addColorStopRGBA(1.0, 1.0, 1.0, 1.0, 0.24);
+                grad.addColorStopRGBA(1.0, 1.0, 1.0, 1.0, 0.22);
                 cr.setSource(grad);
                 cr.setLineWidth(1.0);
                 cr.stroke();
             }
 
+            // Delicate refined Arrange Mode hint outline
             if (this._settings.get_boolean('adjust-mode')) {
                 cr.save();
-                drawRoundedRectPath(cr, 1.5, 1.5, w - 3, h - 3, Math.max(2, r - 1));
-                cr.setSourceRGBA(isLight ? 0.0 : 0.30, isLight ? 0.48 : 0.76, 1.0, 0.85);
-                cr.setLineWidth(1.6);
-                cr.setDash([6, 4], 0);
+                drawRoundedRectPath(cr, 1.2, 1.2, w - 2.4, h - 2.4, Math.max(2, r - 0.8));
+                cr.setSourceRGBA(isLight ? 0.0 : 1.0, isLight ? 0.48 : 1.0, isLight ? 1.0 : 1.0, isLight ? 0.52 : 0.44);
+                cr.setLineWidth(1.1);
+                cr.setDash([5, 4], 0);
                 cr.stroke();
                 cr.restore();
             }
@@ -576,6 +622,8 @@ export const GlassCard = GObject.registerClass({
         const ry = Math.round(y);
         const rw = Math.round(width);
         const rh = Math.round(height);
+        this._targetX = rx;
+        this._targetY = ry;
         this.remove_all_transitions();
         this.set_position(rx, ry);
         this.set_size(rw, rh);
@@ -585,18 +633,40 @@ export const GlassCard = GObject.registerClass({
         this._rimArea.set_size(rw, rh);
         this.bodyBox.set_size(rw, rh);
         this._backdropManager.updateSlice(this._slice, rx, ry, rw, rh);
-        this._glassContainer.queue_redraw();
+        this._lastBackdropX = rx;
+        this._lastBackdropY = ry;
         this._shadowArea.queue_repaint();
         this._rimArea.queue_repaint();
     }
 
-    updateBackdropOffset() {
-        if (this._destroyed || !this._slice || !this._backdropManager)
+    updateBackdropOffset(force = false) {
+        if (this._destroyed || !this._slice || !this._backdropManager || this._theme?.isPaper)
             return;
-        if (this._theme?.isPaper)
+        const rx = Math.round(this.x);
+        const ry = Math.round(this.y);
+        if (!force && rx === this._lastBackdropX && ry === this._lastBackdropY)
             return;
-        this._backdropManager.updateSlice(this._slice, this.x, this.y, this.width, this.height);
-        this._glassContainer?.queue_redraw();
+        this._lastBackdropX = rx;
+        this._lastBackdropY = ry;
+        this._backdropManager.updateSlice(this._slice, rx, ry, this.width, this.height);
+    }
+
+    _flushPendingDragMove() {
+        this._dragTickId = 0;
+        if (!this._dragging || !this._dragMoved || !this._pendingDragPos || this._destroyed)
+            return GLib.SOURCE_REMOVE;
+
+        const { x: rawX, y: rawY } = this._pendingDragPos;
+        this._pendingDragPos = null;
+
+        // Moves card 1:1 with cursor ONCE per frame; notify::x/y updates glass slice once!
+        this.set_position(rawX, rawY);
+
+        if ((this._settings.get_boolean('snap-to-grid') || this._settings.get_boolean('adjust-mode')) && this._onDragSnap) {
+            const snap = this._onDragSnap(this._widgetId, rawX, rawY, this.width, this.height, this._lastSnapState);
+            this._lastSnapState = snap;
+        }
+        return GLib.SOURCE_REMOVE;
     }
 
     _onCardCapturedEvent(event) {
@@ -652,8 +722,7 @@ export const GlassCard = GObject.registerClass({
             this._endDragCapture();
             if (wasMoved) {
                 this._onDragCancel?.(this._widgetId);
-                this.animateTo(ox, oy, { spring: true, duration: 220, scale: 1.0 });
-                this._shadowArea?.queue_repaint();
+                this.animateTo(ox, oy, { spring: true, duration: 200 });
             }
             return Clutter.EVENT_STOP;
         }
@@ -668,14 +737,6 @@ export const GlassCard = GObject.registerClass({
                 this.remove_all_transitions();
                 this.add_style_class_name('pane-card-dragging');
                 this.get_parent()?.set_child_above_sibling(this, null);
-                this._shadowArea?.queue_repaint();
-                // Crisp subtle lift on pickup!
-                this.ease({
-                    scale_x: 1.032,
-                    scale_y: 1.032,
-                    duration: 130,
-                    mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
-                });
                 try {
                     this._grab = global.stage.grab(this);
                 } catch (_e) {
@@ -691,15 +752,13 @@ export const GlassCard = GObject.registerClass({
                 const localMaxX = Math.max(localMinX, (workarea.x - mon.x) + workarea.width - this.width - 8);
                 const localMaxY = Math.max(localMinY, (workarea.y - mon.y) + workarea.height - this.height - 8);
 
-                // Smooth 1:1 cursor tracking (never fights your hand!)
                 const rawX = Math.max(localMinX, Math.min(localMaxX, Math.round(this._dragOriginX + dx)));
                 const rawY = Math.max(localMinY, Math.min(localMaxY, Math.round(this._dragOriginY + dy)));
-                this.set_position(rawX, rawY);
 
-                // Compute hysteresis snap preview slot + guides (card glides freely, ghost shows lock slot!)
-                if ((this._settings.get_boolean('snap-to-grid') || this._settings.get_boolean('adjust-mode')) && this._onDragSnap) {
-                    const snap = this._onDragSnap(this._widgetId, rawX, rawY, this.width, this.height, this._lastSnapState);
-                    this._lastSnapState = snap;
+                // Update position smoothly immediately if no frame flush pending; coalesce rapid bursts!
+                this._pendingDragPos = { x: rawX, y: rawY };
+                if (!this._dragTickId) {
+                    this._dragTickId = GLib.timeout_add(GLib.PRIORITY_DEFAULT_IDLE, 8, () => this._flushPendingDragMove());
                 }
                 return Clutter.EVENT_STOP;
             }
@@ -707,25 +766,35 @@ export const GlassCard = GObject.registerClass({
         }
 
         if (type === Clutter.EventType.BUTTON_RELEASE) {
+            // Apply any last queued motion coord before releasing
+            if (this._pendingDragPos && this._dragMoved) {
+                this.set_position(this._pendingDragPos.x, this._pendingDragPos.y);
+                if ((this._settings.get_boolean('snap-to-grid') || this._settings.get_boolean('adjust-mode')) && this._onDragSnap) {
+                    this._lastSnapState = this._onDragSnap(
+                        this._widgetId,
+                        this._pendingDragPos.x,
+                        this._pendingDragPos.y,
+                        this.width,
+                        this.height,
+                        this._lastSnapState
+                    );
+                }
+            }
             const wasMoved = this._dragMoved;
             const snapState = this._lastSnapState;
             const fx = Math.round(this.x);
             const fy = Math.round(this.y);
             this._endDragCapture();
-            this._shadowArea?.queue_repaint();
 
             if (wasMoved) {
                 const targetX = (snapState && snapState.didSnap) ? snapState.x : fx;
                 const targetY = (snapState && snapState.didSnap) ? snapState.y : fy;
                 const didSnap = Boolean(snapState?.didSnap);
-
-                // Notify extension to resolve any collisions, animate neighbors smoothly, and save!
                 const finalPos = this._onDragDrop?.(this._widgetId, targetX, targetY, this.width, this.height, didSnap)
                     ?? { x: targetX, y: targetY };
                 this.animateTo(finalPos.x, finalPos.y, {
                     spring: true,
-                    duration: 240,
-                    scale: 1.0,
+                    duration: 210,
                 });
                 return Clutter.EVENT_STOP;
             }
@@ -736,6 +805,11 @@ export const GlassCard = GObject.registerClass({
     }
 
     _endDragCapture(keepState = false) {
+        if (this._dragTickId) {
+            GLib.source_remove(this._dragTickId);
+            this._dragTickId = 0;
+        }
+        this._pendingDragPos = null;
         if (!keepState) {
             this._dragging = false;
             this._dragMoved = false;
