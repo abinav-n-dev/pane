@@ -1,0 +1,850 @@
+/* Pane — macOS-inspired Desktop Widgets Stylesheet (GNOME Shell 51) */
+
+.pane-layer {
+    background-color: transparent;
+}
+
+.pane-card {
+    background-color: transparent;
+    color: rgba(255, 255, 255, 0.96);
+}
+
+.pane-card-content {
+    padding: 14px 16px;
+    background-color: transparent;
+}
+
+.pane-card-content-compact {
+    padding: 12px 14px;
+    background-color: transparent;
+}
+
+/* Fallback CSS glass (only used if GPU shader effect is unavailable) */
+.pane-card-fallback {
+    background-gradient-direction: vertical;
+    background-gradient-start: rgba(255, 255, 255, 0.22);
+    background-gradient-end: rgba(180, 198, 232, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.36);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.26);
+}
+
+/* Subtle interactive icon buttons */
+.pane-icon-btn {
+    border-radius: 999px;
+    padding: 2px 5px;
+    color: rgba(255, 255, 255, 0.80);
+    background-color: transparent;
+    transition-duration: 140ms;
+}
+
+.pane-icon-btn:hover {
+    color: rgba(255, 255, 255, 1.0);
+    background-color: rgba(255, 255, 255, 0.20);
+}
+
+.pane-icon-btn:active {
+    background-color: rgba(255, 255, 255, 0.30);
+}
+
+/* =========================================================================
+ * Calendar Widget
+ * ========================================================================= */
+.pane-cal-header {
+    margin-bottom: 5px;
+    min-height: 18px;
+}
+
+.pane-cal-month {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: rgba(255, 255, 255, 0.96);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+}
+
+.pane-cal-month-btn {
+    padding: 1px 3px;
+    border-radius: 6px;
+}
+
+.pane-cal-month-btn:hover {
+    background-color: rgba(255, 255, 255, 0.14);
+}
+
+.pane-cal-nav-btn {
+    padding: 2px 3px;
+    border-radius: 999px;
+    background-color: rgba(0, 0, 0, 0.28);
+}
+
+.pane-cal-weekday {
+    font-size: 9.5px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.72);
+    text-align: center;
+    padding: 1px 0 3px 0;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+.pane-cal-day {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.96);
+    text-align: center;
+    border-radius: 999px;
+    min-width: 19px;
+    min-height: 18px;
+    padding: 1px 0;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+
+.pane-cal-day-muted {
+    color: rgba(255, 255, 255, 0.36);
+    font-weight: 500;
+    text-shadow: none;
+}
+
+.pane-cal-day-weekend {
+    color: rgba(255, 255, 255, 0.80);
+}
+
+.pane-cal-day-today {
+    background-color: #ffffff;
+    color: #141c2b;
+    font-weight: 800;
+    text-shadow: none;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+}
+
+/* =========================================================================
+ * World Clock Widget
+ * ========================================================================= */
+.pane-clock-city {
+    font-size: 11px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.98);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+    margin-top: 6px;
+}
+
+.pane-clock-day {
+    font-size: 9.5px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.82);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+.pane-clock-offset {
+    font-size: 9px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.68);
+    letter-spacing: 0.03em;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+
+/* =========================================================================
+ * Weather Widget
+ * ========================================================================= */
+.pane-weather-city {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.98);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.20);
+}
+
+.pane-weather-temp {
+    font-size: 42px;
+    font-weight: 300;
+    color: #ffffff;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.20);
+    line-height: 1.0;
+}
+
+.pane-weather-cond {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.94);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+    text-align: right;
+}
+
+.pane-weather-hl {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.88);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+    text-align: right;
+}
+
+.pane-weather-hour {
+    font-size: 9.5px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.86);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+    text-align: center;
+}
+
+.pane-weather-htemp {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.98);
+    text-align: center;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+.pane-weather-divider {
+    height: 1px;
+    background-color: rgba(255, 255, 255, 0.16);
+    margin: 6px 0 8px 0;
+}
+
+/* =========================================================================
+ * Media / Now Playing Widget
+ * ========================================================================= */
+.pane-media-art {
+    border-radius: 12px;
+    background-color: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+}
+
+.pane-media-fallback-icon {
+    color: rgba(255, 255, 255, 0.90);
+}
+
+.pane-media-badge-icon {
+    color: rgba(255, 255, 255, 0.72);
+    margin-top: 2px;
+}
+
+.pane-media-source {
+    font-size: 10px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.78);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+.pane-media-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.98);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.20);
+}
+
+.pane-media-pill {
+    border-radius: 999px;
+    padding: 4px 11px;
+    background-color: rgba(255, 255, 255, 0.22);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    color: rgba(255, 255, 255, 0.98);
+    font-size: 10px;
+    font-weight: 700;
+    transition-duration: 140ms;
+}
+
+.pane-media-pill:hover {
+    background-color: rgba(255, 255, 255, 0.34);
+}
+
+.pane-media-pill:active {
+    background-color: rgba(255, 255, 255, 0.44);
+}
+
+.pane-media-skip-btn {
+    border-radius: 999px;
+    padding: 4px 5px;
+    background-color: transparent;
+    color: rgba(255, 255, 255, 0.84);
+    transition-duration: 140ms;
+}
+
+.pane-media-skip-btn:hover {
+    background-color: rgba(255, 255, 255, 0.18);
+    color: #ffffff;
+}
+
+.pane-progress-track {
+    height: 3px;
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.22);
+}
+
+.pane-progress-fill {
+    height: 3px;
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.94);
+}
+
+/* =========================================================================
+ * Quick Note & Reminders Widget
+ * ========================================================================= */
+.pane-notes-badge {
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.22);
+    border: 1px solid rgba(255, 255, 255, 0.34);
+    color: rgba(255, 255, 255, 0.98);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+}
+
+.pane-notes-header {
+    font-size: 12px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.96);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+.pane-notes-count {
+    font-size: 15px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.92);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+.pane-notes-text {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.98);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+
+.pane-notes-check-row {
+    padding: 3px 5px;
+    border-radius: 8px;
+}
+
+.pane-notes-check-row:hover {
+    background-color: rgba(255, 255, 255, 0.14);
+}
+
+.pane-notes-check-icon {
+    color: rgba(255, 255, 255, 0.68);
+}
+
+.pane-notes-check-icon-done {
+    color: #32d74b;
+}
+
+.pane-notes-check-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.95);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+
+.pane-notes-check-done {
+    color: rgba(255, 255, 255, 0.45);
+    text-shadow: none;
+}
+
+.pane-notes-entry {
+    background-color: rgba(0, 0, 0, 0.28);
+    border: 1px solid rgba(255, 255, 255, 0.36);
+    border-radius: 10px;
+    color: #ffffff;
+    font-size: 11.5px;
+    padding: 5px 8px;
+    caret-color: #ffffff;
+    selected-color: #1c2438;
+    selection-background-color: rgba(255, 255, 255, 0.90);
+}
+
+/* =========================================================================
+ * System Vitals Widget
+ * ========================================================================= */
+.pane-vitals-title {
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    color: rgba(255, 255, 255, 0.80);
+    margin-bottom: 4px;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+
+.pane-vitals-label {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    color: rgba(255, 255, 255, 0.78);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+
+.pane-vitals-val {
+    font-size: 10.5px;
+    font-weight: 800;
+    color: rgba(255, 255, 255, 0.98);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+/* =========================================================================
+ * Quick Search Pill
+ * ========================================================================= */
+.pane-spotlight-entry {
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+    color: rgba(255, 255, 255, 0.98);
+    font-size: 15px;
+    font-weight: 500;
+    padding: 0 8px;
+    caret-color: rgba(255, 255, 255, 0.95);
+    selected-color: #1c2438;
+    selection-background-color: rgba(255, 255, 255, 0.90);
+}
+
+.pane-spotlight-icon {
+    color: rgba(255, 255, 255, 0.88);
+}
+
+.pane-spotlight-results {
+    padding: 6px;
+    spacing: 2px;
+}
+
+.pane-spotlight-popup-dark {
+    background-color: rgba(28, 28, 32, 0.90);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+}
+
+.pane-spotlight-popup-light {
+    background-color: rgba(250, 250, 253, 0.95);
+    border: 1px solid rgba(15, 20, 32, 0.12);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.18);
+}
+
+.pane-spotlight-item {
+    padding: 6px 10px;
+    border-radius: 12px;
+    spacing: 10px;
+    color: rgba(255, 255, 255, 0.95);
+}
+
+.pane-spotlight-item:hover,
+.pane-spotlight-item-selected {
+    background-color: rgba(255, 255, 255, 0.18);
+}
+
+.pane-spotlight-item-name {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.98);
+}
+
+.pane-spotlight-item-desc {
+    font-size: 10px;
+    color: rgba(255, 255, 255, 0.65);
+}
+
+/* Context Menu & Arrange Bar */
+.pane-menu-label-dim {
+    color: rgba(255, 255, 255, 0.55);
+    font-size: 11px;
+}
+
+.pane-card-dragging {
+    opacity: 0.96;
+}
+
+.pane-arrange-bar {
+    padding: 8px 12px;
+    border-radius: 999px;
+    background-color: rgba(24, 26, 32, 0.90);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.38);
+    spacing: 8px;
+}
+
+.pane-arrange-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.96);
+    padding: 0 6px;
+}
+
+.pane-arrange-btn {
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.94);
+    background-color: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    transition-duration: 140ms;
+}
+
+.pane-arrange-btn:hover {
+    background-color: rgba(255, 255, 255, 0.24);
+}
+
+.pane-arrange-btn-done {
+    background-color: #0a84ff;
+    color: #ffffff;
+    border: none;
+}
+
+.pane-arrange-btn-done:hover {
+    background-color: #409cff;
+}
+
+/* =========================================================================
+ * Transparent preset: crisp text-shadow so text floats effortlessly over walls
+ * ========================================================================= */
+.pane-theme-transparent .pane-cal-month,
+.pane-theme-transparent .pane-cal-day,
+.pane-theme-transparent .pane-clock-city,
+.pane-theme-transparent .pane-weather-city,
+.pane-theme-transparent .pane-weather-temp,
+.pane-theme-transparent .pane-weather-htemp,
+.pane-theme-transparent .pane-media-title,
+.pane-theme-transparent .pane-notes-text,
+.pane-theme-transparent .pane-vitals-val {
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.44);
+}
+
+.pane-light-mode.pane-theme-transparent .pane-cal-month,
+.pane-light-mode.pane-theme-transparent .pane-cal-day,
+.pane-light-mode.pane-theme-transparent .pane-clock-city,
+.pane-light-mode.pane-theme-transparent .pane-weather-city,
+.pane-light-mode.pane-theme-transparent .pane-weather-temp,
+.pane-light-mode.pane-theme-transparent .pane-weather-htemp,
+.pane-light-mode.pane-theme-transparent .pane-media-title,
+.pane-light-mode.pane-theme-transparent .pane-notes-text,
+.pane-light-mode.pane-theme-transparent .pane-vitals-val {
+    text-shadow: 0 1px 3px rgba(255, 255, 255, 0.55);
+}
+
+/* =========================================================================
+ * Paper Mode Accents (macOS Sonoma / Sequoia iconic Apple Red accents!)
+ * ========================================================================= */
+.pane-theme-paper .pane-cal-month {
+    color: #ff453a;
+    text-shadow: none;
+}
+
+.pane-theme-paper .pane-cal-day-today {
+    background-color: #ff453a;
+    color: #ffffff;
+    box-shadow: 0 1px 4px rgba(255, 69, 58, 0.36);
+}
+
+.pane-theme-paper .pane-notes-count {
+    color: #0a84ff;
+}
+
+.pane-theme-paper.pane-light-mode .pane-cal-month {
+    color: #ff3b30;
+}
+
+.pane-theme-paper.pane-light-mode .pane-cal-day-today {
+    background-color: #ff3b30;
+    color: #ffffff;
+    box-shadow: 0 1px 4px rgba(255, 59, 48, 0.32);
+}
+
+.pane-theme-paper.pane-light-mode .pane-notes-count {
+    color: #007aff;
+}
+
+/* =========================================================================
+ * System Light Mode overrides (automatically applied to ALL Auto themes
+ * when GNOME switches to Light mode, and always in White Paper mode!)
+ * ========================================================================= */
+.pane-light-mode {
+    color: rgba(18, 22, 32, 0.94);
+}
+
+.pane-light-mode .pane-card-fallback {
+    background-gradient-direction: vertical;
+    background-gradient-start: rgba(255, 255, 255, 0.80);
+    background-gradient-end: rgba(238, 242, 250, 0.68);
+    border: 1px solid rgba(15, 20, 32, 0.12);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.12);
+}
+
+.pane-light-mode .pane-icon-btn {
+    color: rgba(20, 24, 34, 0.72);
+}
+
+.pane-light-mode .pane-icon-btn:hover {
+    color: rgba(12, 16, 24, 0.98);
+    background-color: rgba(18, 22, 32, 0.10);
+}
+
+.pane-light-mode .pane-cal-nav-btn {
+    background-color: rgba(255, 255, 255, 0.72);
+}
+
+.pane-light-mode .pane-cal-month {
+    color: rgba(18, 22, 32, 0.94);
+    text-shadow: none;
+}
+
+.pane-light-mode .pane-cal-month-btn:hover {
+    background-color: rgba(18, 22, 32, 0.07);
+}
+
+.pane-light-mode .pane-cal-weekday {
+    color: rgba(20, 24, 34, 0.50);
+    text-shadow: none;
+}
+
+.pane-light-mode .pane-cal-day {
+    color: rgba(18, 22, 32, 0.92);
+    text-shadow: none;
+}
+
+.pane-light-mode .pane-cal-day-muted {
+    color: rgba(20, 24, 34, 0.28);
+}
+
+.pane-light-mode .pane-cal-day-weekend {
+    color: rgba(20, 24, 34, 0.56);
+}
+
+.pane-light-mode .pane-cal-day-today {
+    background-color: #182235;
+    color: #ffffff;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.16);
+}
+
+.pane-light-mode .pane-clock-city {
+    color: rgba(18, 22, 32, 0.95);
+    text-shadow: none;
+}
+
+.pane-light-mode .pane-clock-day {
+    color: rgba(20, 24, 34, 0.62);
+    text-shadow: none;
+}
+
+.pane-light-mode .pane-clock-offset {
+    color: rgba(20, 24, 34, 0.50);
+    text-shadow: none;
+}
+
+.pane-light-mode .pane-weather-city {
+    color: rgba(18, 22, 32, 0.94);
+    text-shadow: none;
+}
+
+.pane-light-mode .pane-weather-temp {
+    color: rgba(18, 22, 32, 0.96);
+    text-shadow: none;
+}
+
+.pane-light-mode .pane-weather-cond {
+    color: rgba(20, 24, 34, 0.86);
+    text-shadow: none;
+}
+
+.pane-light-mode .pane-weather-hl {
+    color: rgba(20, 24, 34, 0.66);
+    text-shadow: none;
+}
+
+.pane-light-mode .pane-weather-hour {
+    color: rgba(20, 24, 34, 0.64);
+    text-shadow: none;
+}
+
+.pane-light-mode .pane-weather-htemp {
+    color: rgba(18, 22, 32, 0.94);
+    text-shadow: none;
+}
+
+.pane-light-mode .pane-weather-divider {
+    background-color: rgba(18, 22, 32, 0.10);
+}
+
+.pane-light-mode .pane-media-art {
+    background-color: rgba(18, 22, 32, 0.07);
+    border: 1px solid rgba(18, 22, 32, 0.10);
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.10);
+}
+
+.pane-light-mode .pane-media-fallback-icon {
+    color: rgba(20, 24, 34, 0.72);
+}
+
+.pane-light-mode .pane-media-badge-icon {
+    color: rgba(20, 24, 34, 0.50);
+}
+
+.pane-light-mode .pane-media-source {
+    color: rgba(20, 24, 34, 0.58);
+    text-shadow: none;
+}
+
+.pane-light-mode .pane-media-title {
+    color: rgba(18, 22, 32, 0.95);
+    text-shadow: none;
+}
+
+.pane-light-mode .pane-media-pill {
+    background-color: rgba(18, 22, 32, 0.08);
+    border: 1px solid rgba(18, 22, 32, 0.12);
+    color: rgba(18, 22, 32, 0.94);
+}
+
+.pane-light-mode .pane-media-pill:hover {
+    background-color: rgba(18, 22, 32, 0.15);
+}
+
+.pane-light-mode .pane-media-skip-btn {
+    color: rgba(20, 24, 34, 0.68);
+}
+
+.pane-light-mode .pane-media-skip-btn:hover {
+    background-color: rgba(18, 22, 32, 0.10);
+    color: rgba(12, 16, 24, 0.96);
+}
+
+.pane-light-mode .pane-progress-track {
+    background-color: rgba(18, 22, 32, 0.12);
+}
+
+.pane-light-mode .pane-progress-fill {
+    background-color: rgba(18, 22, 32, 0.85);
+}
+
+.pane-light-mode .pane-notes-badge {
+    background-color: rgba(18, 22, 32, 0.06);
+    border: 1px solid rgba(18, 22, 32, 0.14);
+    color: rgba(18, 22, 32, 0.92);
+    box-shadow: none;
+}
+
+.pane-light-mode .pane-notes-header {
+    color: rgba(18, 22, 32, 0.94);
+    text-shadow: none;
+}
+
+.pane-light-mode .pane-notes-count {
+    color: rgba(18, 22, 32, 0.72);
+    text-shadow: none;
+}
+
+.pane-light-mode .pane-notes-text {
+    color: rgba(18, 22, 32, 0.94);
+    text-shadow: none;
+}
+
+.pane-light-mode .pane-notes-check-row:hover {
+    background-color: rgba(18, 22, 32, 0.06);
+}
+
+.pane-light-mode .pane-notes-check-icon {
+    color: rgba(20, 24, 34, 0.36);
+}
+
+.pane-light-mode .pane-notes-check-icon-done {
+    color: #248a3d;
+}
+
+.pane-light-mode .pane-notes-check-label {
+    color: rgba(18, 22, 32, 0.92);
+    text-shadow: none;
+}
+
+.pane-light-mode .pane-notes-check-done {
+    color: rgba(20, 24, 34, 0.38);
+}
+
+.pane-light-mode .pane-notes-entry {
+    background-color: rgba(255, 255, 255, 0.88);
+    border: 1px solid rgba(18, 22, 32, 0.22);
+    color: #121620;
+    caret-color: #121620;
+    selected-color: #ffffff;
+    selection-background-color: #007aff;
+}
+
+.pane-light-mode .pane-vitals-title {
+    color: rgba(20, 24, 34, 0.56);
+    text-shadow: none;
+}
+
+.pane-light-mode .pane-vitals-label {
+    color: rgba(20, 24, 34, 0.68);
+    text-shadow: none;
+}
+
+.pane-light-mode .pane-vitals-val {
+    color: rgba(18, 22, 32, 0.94);
+    text-shadow: none;
+}
+
+.pane-light-mode .pane-spotlight-entry {
+    color: rgba(18, 22, 32, 0.94);
+    caret-color: #121620;
+    selected-color: #ffffff;
+    selection-background-color: #007aff;
+}
+
+.pane-light-mode .pane-spotlight-icon {
+    color: rgba(20, 24, 34, 0.68);
+}
+
+.pane-light-mode .pane-spotlight-item {
+    color: rgba(18, 22, 32, 0.94);
+}
+
+.pane-light-mode .pane-spotlight-item:hover,
+.pane-light-mode .pane-spotlight-item-selected {
+    background-color: rgba(18, 22, 32, 0.08);
+}
+
+.pane-light-mode .pane-spotlight-item-name {
+    color: rgba(18, 22, 32, 0.96);
+}
+
+.pane-light-mode .pane-spotlight-item-desc {
+    color: rgba(20, 24, 34, 0.58);
+}
+
+/* =========================================================================
+ * Weather on Sky Gradient (Paper mode) — ALWAYS crisp white over blue/indigo
+ * gradient, even when system is in White Paper Light Mode (matches Image 2!)
+ * ========================================================================= */
+.pane-light-mode .pane-weather-on-sky .pane-weather-city,
+.pane-weather-on-sky .pane-weather-city {
+    color: #ffffff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+
+.pane-light-mode .pane-weather-on-sky .pane-weather-temp,
+.pane-weather-on-sky .pane-weather-temp {
+    color: #ffffff;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.20);
+}
+
+.pane-light-mode .pane-weather-on-sky .pane-weather-cond,
+.pane-weather-on-sky .pane-weather-cond {
+    color: rgba(255, 255, 255, 0.96);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+
+.pane-light-mode .pane-weather-on-sky .pane-weather-hl,
+.pane-weather-on-sky .pane-weather-hl {
+    color: rgba(255, 255, 255, 0.90);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+.pane-light-mode .pane-weather-on-sky .pane-weather-hour,
+.pane-weather-on-sky .pane-weather-hour {
+    color: rgba(255, 255, 255, 0.88);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+
+.pane-light-mode .pane-weather-on-sky .pane-weather-htemp,
+.pane-weather-on-sky .pane-weather-htemp {
+    color: #ffffff;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+.pane-light-mode .pane-weather-on-sky .pane-weather-divider,
+.pane-weather-on-sky .pane-weather-divider {
+    background-color: rgba(255, 255, 255, 0.22);
+}

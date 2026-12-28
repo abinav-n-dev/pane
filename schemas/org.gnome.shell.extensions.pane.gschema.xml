@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.pane"
+          path="/org/gnome/shell/extensions/pane/">
+
+    <!-- Glass appearance -->
+    <key name="glass-preset" type="s">
+      <default>'liquid'</default>
+      <summary>Glass style preset</summary>
+      <description>One of: liquid, auto-paper, white-paper, dark-paper, transparent, frosted, smoked, tint (legacy auto maps to liquid)</description>
+    </key>
+    <key name="blur-radius" type="i">
+      <default>24</default>
+      <range min="0" max="60"/>
+      <summary>Backdrop blur radius</summary>
+    </key>
+    <key name="glass-opacity" type="d">
+      <default>0.18</default>
+      <range min="0.02" max="0.80"/>
+      <summary>Glass tint opacity</summary>
+    </key>
+    <key name="glass-tint-color" type="s">
+      <default>'#9ab8ff'</default>
+      <summary>Glass tint hex color</summary>
+    </key>
+    <key name="refraction-strength" type="d">
+      <default>0.55</default>
+      <range min="0.0" max="1.0"/>
+      <summary>Optical edge refraction strength</summary>
+    </key>
+    <key name="specular-intensity" type="d">
+      <default>0.65</default>
+      <range min="0.0" max="1.0"/>
+      <summary>Specular rim highlight intensity</summary>
+    </key>
+    <key name="saturation-boost" type="d">
+      <default>1.22</default>
+      <range min="0.8" max="2.0"/>
+      <summary>Backdrop saturation multiplier</summary>
+    </key>
+    <key name="corner-radius" type="i">
+      <default>24</default>
+      <range min="10" max="36"/>
+      <summary>Card corner radius in pixels</summary>
+    </key>
+    <key name="enable-shadow" type="b">
+      <default>true</default>
+      <summary>Show soft drop shadow behind cards</summary>
+    </key>
+    <key name="show-in-overview" type="b">
+      <default>false</default>
+      <summary>Keep widgets visible in the Activities overview</summary>
+    </key>
+    <key name="widget-scale" type="d">
+      <default>1.0</default>
+      <range min="0.75" max="1.5"/>
+      <summary>Global widget scale factor</summary>
+    </key>
+
+    <!-- Layout & interaction -->
+    <key name="positions-locked" type="b">
+      <default>false</default>
+      <summary>Lock widget positions against dragging</summary>
+    </key>
+    <key name="snap-to-grid" type="b">
+      <default>true</default>
+      <summary>Snap dragged widgets to grid</summary>
+    </key>
+    <key name="adjust-mode" type="b">
+      <default>false</default>
+      <summary>Interactive arrange mode with live smart snap guides</summary>
+    </key>
+    <key name="grid-gap" type="i">
+      <default>14</default>
+      <range min="6" max="36"/>
+      <summary>Uniform gap between auto-spaced and snapped widgets</summary>
+    </key>
+    <key name="snap-distance" type="i">
+      <default>16</default>
+      <range min="4" max="32"/>
+      <summary>Magnetic snap distance threshold in pixels</summary>
+    </key>
+    <key name="auto-space-nonce" type="i">
+      <default>0</default>
+      <summary>Incremented to trigger auto-spacing tidy layout</summary>
+    </key>
+    <key name="monitor-index" type="i">
+      <default>0</default>
+      <range min="0" max="8"/>
+      <summary>Monitor index for widget layer</summary>
+    </key>
+    <key name="widget-positions" type="s">
+      <default>'{}'</default>
+      <summary>JSON map of widget id to normalized or pixel position</summary>
+    </key>
+    <key name="layout-reset-nonce" type="i">
+      <default>0</default>
+      <summary>Incremented to trigger a layout reset</summary>
+    </key>
+
+    <!-- Widget visibility toggles -->
+    <key name="show-calendar" type="b">
+      <default>true</default>
+      <summary>Show Calendar widget</summary>
+    </key>
+    <key name="show-world-clock" type="b">
+      <default>true</default>
+      <summary>Show World Clock widget</summary>
+    </key>
+    <key name="show-weather" type="b">
+      <default>true</default>
+      <summary>Show Weather widget</summary>
+    </key>
+    <key name="show-media" type="b">
+      <default>true</default>
+      <summary>Show Now Playing media widget</summary>
+    </key>
+    <key name="show-notes" type="b">
+      <default>true</default>
+      <summary>Show Quick Note / Reminders widget</summary>
+    </key>
+    <key name="show-vitals" type="b">
+      <default>false</default>
+      <summary>Show System Vitals widget</summary>
+    </key>
+    <key name="show-spotlight" type="b">
+      <default>false</default>
+      <summary>Show Spotlight Search pill widget</summary>
+    </key>
+
+    <!-- Calendar settings -->
+    <key name="calendar-week-start" type="i">
+      <default>0</default>
+      <range min="0" max="1"/>
+      <summary>First day of week (0 = Sunday, 1 = Monday)</summary>
+    </key>
+    <key name="calendar-show-year" type="b">
+      <default>false</default>
+      <summary>Show year next to month name</summary>
+    </key>
+
+    <!-- World clock settings -->
+    <key name="clock-cities" type="s">
+      <default>'[{"label":"Cupertino","tz":"America/Los_Angeles"},{"label":"Tokyo","tz":"Asia/Tokyo"},{"label":"Sydney","tz":"Australia/Sydney"},{"label":"Paris","tz":"Europe/Paris"}]'</default>
+      <summary>JSON array of 4 world clock cities</summary>
+    </key>
+    <key name="clock-show-seconds" type="b">
+      <default>true</default>
+      <summary>Show sweeping second hand on analog clocks</summary>
+    </key>
+    <key name="clock-accent-color" type="s">
+      <default>'#ff9f0a'</default>
+      <summary>Second hand accent color</summary>
+    </key>
+
+    <!-- Weather settings -->
+    <key name="weather-city" type="s">
+      <default>'San Francisco'</default>
+      <summary>Display city name for weather</summary>
+    </key>
+    <key name="weather-latitude" type="d">
+      <default>37.7749</default>
+      <range min="-90.0" max="90.0"/>
+      <summary>Weather latitude</summary>
+    </key>
+    <key name="weather-longitude" type="d">
+      <default>-122.4194</default>
+      <range min="-180.0" max="180.0"/>
+      <summary>Weather longitude</summary>
+    </key>
+    <key name="weather-timezone" type="s">
+      <default>'America/Los_Angeles'</default>
+      <summary>IANA timezone for selected weather city</summary>
+    </key>
+    <key name="clock-link-weather" type="b">
+      <default>false</default>
+      <summary>Automatically link Clock 1 to the Weather widget location</summary>
+    </key>
+    <key name="weather-unit" type="s">
+      <default>'fahrenheit'</default>
+      <summary>Temperature unit: celsius or fahrenheit</summary>
+    </key>
+    <key name="weather-refresh-minutes" type="i">
+      <default>30</default>
+      <range min="5" max="180"/>
+      <summary>Weather refresh interval in minutes</summary>
+    </key>
+    <key name="weather-auto-location" type="b">
+      <default>false</default>
+      <summary>Automatically detect location via IP</summary>
+    </key>
+    <key name="weather-refresh-nonce" type="i">
+      <default>0</default>
+      <summary>Incremented to force a weather refresh</summary>
+    </key>
+
+    <!-- Media settings -->
+    <key name="media-show-progress" type="b">
+      <default>true</default>
+      <summary>Show playback progress bar</summary>
+    </key>
+    <key name="media-hide-when-idle" type="b">
+      <default>false</default>
+      <summary>Hide Now Playing widget when no player is active</summary>
+    </key>
+
+    <!-- Notes / Reminders settings -->
+    <key name="notes-mode" type="s">
+      <default>'note'</default>
+      <summary>Display mode: note or checklist</summary>
+    </key>
+    <key name="notes-text" type="s">
+      <default>'Call Mom'</default>
+      <summary>Quick note text</summary>
+    </key>
+    <key name="notes-icon" type="s">
+      <default>'smile'</default>
+      <summary>Badge icon: smile, check, star, pin, heart, spark</summary>
+    </key>
+    <key name="notes-checklist" type="s">
+      <default>'[{"text":"Call Mom","done":false},{"text":"Evening workout","done":false},{"text":"Review designs","done":true}]'</default>
+      <summary>JSON array of checklist items</summary>
+    </key>
+
+    <!-- Vitals settings -->
+    <key name="vitals-interval" type="i">
+      <default>3</default>
+      <range min="1" max="30"/>
+      <summary>System vitals poll interval in seconds</summary>
+    </key>
+
+  </schema>
+</schemalist>

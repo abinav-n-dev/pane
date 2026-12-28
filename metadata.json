@@ -1,0 +1,18 @@
+{
+  "uuid": "pane@abinav.dev",
+  "name": "Pane",
+  "description": "Minimal desktop widgets for GNOME inspired by macOS: Calendar, World Clock, Weather, Now Playing, Notes, System Vitals, and Quick Search.",
+  "shell-version": [
+    "48",
+    "49",
+    "50",
+    "51"
+  ],
+  "settings-schema": "org.gnome.shell.extensions.pane",
+  "version": 1,
+  "version-name": "1.0.0",
+  "url": "https://github.com/abinav-n-dev/pane",
+  "session-modes": [
+    "user"
+  ]
+}
