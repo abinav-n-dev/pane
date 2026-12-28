@@ -10,10 +10,14 @@ import { BackdropManager } from './src/backdropManager.js';
 import { BlurMyShellBridge } from './src/blurMyShell.js';
 import { GlassCard } from './src/glassCard.js';
 import {
+    DEFAULT_WIDGET_ORDER,
     computeAutoSpacedLayout,
     computeDropLayout,
     computeSmartSnap,
     findBestSlot,
+    getAvailableDirections,
+    moveWidgetByDirection,
+    normalizeWidgetOrder,
     resolveAllOverlaps,
 } from './src/snapEngine.js';
 import { SnapOverlay } from './src/snapOverlay.js';
@@ -252,7 +256,22 @@ export default class PaneExtension extends Extension {
         return moving;
     }
 
-    _autoSpaceWidgets(animate = true) {
+    _loadWidgetOrder() {
+        try {
+            const parsed = JSON.parse(this._settings.get_string('widget-order'));
+            if (Array.isArray(parsed))
+                return parsed;
+        } catch (_e) {
+            // Fall back to default order
+        }
+        return [...DEFAULT_WIDGET_ORDER];
+    }
+
+    _saveWidgetOrder(order) {
+        this._settings.set_string('widget-order', JSON.stringify(order));
+    }
+
+    _getVisibleEntries() {
         const entries = [];
         for (const [id, card] of this._cards.entries()) {
             if (card.visible && !card._destroyed) {
@@ -265,9 +284,62 @@ export default class PaneExtension extends Extension {
                 });
             }
         }
+        return entries;
+    }
+
+    _syncArrowStates() {
+        if (!this._settings?.get_boolean('adjust-mode'))
+            return;
+        const entries = this._getVisibleEntries();
         const bounds = this._getWorkareaBounds();
         const gap = this._settings.get_int('grid-gap');
-        const nextPositions = computeAutoSpacedLayout(entries, bounds, gap);
+        const order = normalizeWidgetOrder(this._loadWidgetOrder(), entries.map(e => e.id));
+        for (const e of entries) {
+            const card = this._cards.get(e.id);
+            if (!card || card._destroyed) continue;
+            card.syncArrowAvailability(getAvailableDirections(entries, order, e.id, bounds, gap));
+        }
+    }
+
+    _handleMoveDirection(widgetId, direction) {
+        const entries = this._getVisibleEntries();
+        const bounds = this._getWorkareaBounds();
+        const gap = this._settings.get_int('grid-gap');
+        const currentOrder = this._loadWidgetOrder();
+
+        const { order: nextOrder, positions, moved } = moveWidgetByDirection(
+            entries,
+            currentOrder,
+            widgetId,
+            direction,
+            bounds,
+            gap
+        );
+        if (!moved)
+            return;
+
+        // Preserve any currently hidden widgets in order too
+        const visibleSet = new Set(nextOrder);
+        const fullOrder = [...nextOrder, ...currentOrder.filter(id => !visibleSet.has(id))];
+        this._saveWidgetOrder(fullOrder);
+
+        const saved = this._loadSavedPositions();
+        for (const [id, pos] of Object.entries(positions)) {
+            const card = this._cards.get(id);
+            if (!card || card._destroyed) continue;
+            saved[id] = { x: pos.x, y: pos.y };
+            card.animateTo(pos.x, pos.y, { spring: id === widgetId, duration: 240 });
+        }
+        this._settings.set_string('widget-positions', JSON.stringify(saved));
+        this._syncArrowStates();
+    }
+
+    _autoSpaceWidgets(animate = true) {
+        const entries = this._getVisibleEntries();
+        const bounds = this._getWorkareaBounds();
+        const gap = this._settings.get_int('grid-gap');
+        const order = this._loadWidgetOrder();
+        const nextPositions = computeAutoSpacedLayout(entries, bounds, gap, order);
         const saved = this._loadSavedPositions();
 
         for (const [id, pos] of Object.entries(nextPositions)) {
@@ -275,12 +347,13 @@ export default class PaneExtension extends Extension {
             if (!card || card._destroyed) continue;
             saved[id] = { x: pos.x, y: pos.y };
             if (animate)
-                card.animateTo(pos.x, pos.y, { spring: false, duration: 220 });
+                card.animateTo(pos.x, pos.y, { spring: false, duration: 230 });
             else
                 card.setCardGeometry(pos.x, pos.y, card.width, card.height);
         }
         this._settings.set_string('widget-positions', JSON.stringify(saved));
         this._snapOverlay?.clearGuides();
+        this._syncArrowStates();
     }
 
     _syncAdjustMode() {
@@ -288,6 +361,7 @@ export default class PaneExtension extends Extension {
         this._snapOverlay?.syncSize(this._layer.width, this._layer.height);
         this._snapOverlay?.setAdjustMode(active);
         this._syncGlassAll(false);
+        this._syncArrowStates();
 
         if (active) {
             if (!this._arrangeBar) {
@@ -298,7 +372,7 @@ export default class PaneExtension extends Extension {
                     y_align: Clutter.ActorAlign.CENTER,
                 });
                 this._arrangeBar.add_child(new St.Label({
-                    text: 'Drag widgets to arrange',
+                    text: 'Tap arrows to reorder',
                     style_class: 'pane-arrange-title',
                     y_align: Clutter.ActorAlign.CENTER,
                 }));
@@ -430,6 +504,7 @@ export default class PaneExtension extends Extension {
             onDragSnap: (id, nx, ny, w, h, prev) => this._handleDragSnap(id, nx, ny, w, h, prev),
             onDragDrop: (id, nx, ny, w, h, didSnap) => this._handleDragDrop(id, nx, ny, w, h, didSnap),
             onDragCancel: () => this._snapOverlay?.clearGuides(),
+            onMoveDirection: (id, dir) => this._handleMoveDirection(id, dir),
             onAutoSpace: () => this._autoSpaceWidgets(true),
             onToggleAdjust: () => {
                 this._settings.set_boolean('adjust-mode', !this._settings.get_boolean('adjust-mode'));
@@ -476,6 +551,7 @@ export default class PaneExtension extends Extension {
             saved[def.id] = { x: slot.x, y: slot.y };
             this._settings.set_string('widget-positions', JSON.stringify(saved));
             this._mountSingleWidget(def, geo, slot.x, slot.y, true);
+            this._syncArrowStates();
         } else if (!shouldShow && existingCard) {
             const widget = this._widgets.get(def.id);
             this._widgets.delete(def.id);
@@ -568,27 +644,9 @@ export default class PaneExtension extends Extension {
     }
 
     _resetLayout() {
+        this._saveWidgetOrder([...DEFAULT_WIDGET_ORDER]);
         this._settings.set_string('widget-positions', '{}');
-        const defaults = this._getDefaultLayout();
-        const bounds = this._getWorkareaBounds();
-        const gap = this._settings.get_int('grid-gap');
-
-        const active = [];
-        for (const [id, card] of this._cards.entries()) {
-            const geo = defaults[id];
-            if (geo)
-                active.push({ id, x: geo.x, y: geo.y, width: geo.width, height: geo.height });
-        }
-        const resolved = resolveAllOverlaps(active, bounds, gap);
-        const saved = {};
-        for (const [id, pos] of Object.entries(resolved)) {
-            const card = this._cards.get(id);
-            if (card && !card._destroyed) {
-                saved[id] = { x: pos.x, y: pos.y };
-                card.animateTo(pos.x, pos.y, { spring: true, duration: 280, scale: 1.0 });
-            }
-        }
-        this._settings.set_string('widget-positions', JSON.stringify(saved));
+        this._autoSpaceWidgets(true);
     }
 
     _syncGlassAll(repaintContents = false) {
@@ -633,7 +691,6 @@ export default class PaneExtension extends Extension {
             return;
         }
 
-        // If we are already fading toward the exact same state, let the smooth ease finish!
         if (!forceRestart && this._layerTargetVisible === visible) {
             const curTargetOpacity = visible ? 255 : 0;
             if (this._layer.get_transition('opacity') || this._layer.opacity === curTargetOpacity)
@@ -643,25 +700,29 @@ export default class PaneExtension extends Extension {
         this._layerTargetVisible = visible;
         this._layer.remove_all_transitions();
 
-        if (visible && !this._layer.visible) {
-            this._layer.opacity = 0;
-            this._layer.show();
+        if (visible) {
+            if (!this._layer.visible) {
+                this._layer.opacity = 0;
+                this._layer.show();
+            }
+            // Slight delay so the fade-in is actually visible as Overview pulls back!
+            this._layer.ease({
+                opacity: 255,
+                delay: 90,
+                duration: 360,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+            });
+        } else {
+            this._layer.ease({
+                opacity: 0,
+                duration: 210,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                onComplete: () => {
+                    if (!this._layerTargetVisible && this._layer)
+                        this._layer.hide();
+                },
+            });
         }
-
-        const duration = visible ? 280 : 150;
-        const mode = visible
-            ? Clutter.AnimationMode.EASE_OUT_CUBIC
-            : Clutter.AnimationMode.EASE_OUT_QUAD;
-
-        this._layer.ease({
-            opacity: visible ? 255 : 0,
-            duration,
-            mode,
-            onComplete: () => {
-                if (!this._layerTargetVisible && this._layer)
-                    this._layer.hide();
-            },
-        });
     }
 
     _pulseWorkspaceTransition() {
@@ -670,13 +731,14 @@ export default class PaneExtension extends Extension {
         this._ensureLayerOrder();
         if (!this._layerTargetVisible || Main.overview.visibleTarget)
             return;
-        // Silky, subtle fade-in settle when switching workspaces quickly — never blinks off/on!
+        // Soft, unmistakable fade-in as the new workspace settles (zero abrupt blink!)
         this._layer.remove_all_transitions();
         this._layer.show();
-        this._layer.opacity = Math.min(this._layer.opacity, 110);
+        this._layer.opacity = 0;
         this._layer.ease({
             opacity: 255,
-            duration: 280,
+            delay: 80,
+            duration: 380,
             mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
         });
     }

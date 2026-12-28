@@ -447,6 +447,42 @@
     opacity: 0.96;
 }
 
+/* Mobile-style directional arrow buttons shown in Arrange Mode */
+.pane-arrow-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    padding: 0;
+    color: rgba(255, 255, 255, 0.96);
+    background-color: rgba(16, 20, 30, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.36);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+    transition-duration: 120ms;
+}
+
+.pane-arrow-btn:hover {
+    background-color: #0a84ff;
+    border-color: rgba(255, 255, 255, 0.72);
+    color: #ffffff;
+}
+
+.pane-arrow-btn:active {
+    background-color: #0066cc;
+}
+
+.pane-light-mode .pane-arrow-btn {
+    color: rgba(18, 22, 32, 0.94);
+    background-color: rgba(255, 255, 255, 0.92);
+    border: 1px solid rgba(18, 22, 32, 0.16);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+}
+
+.pane-light-mode .pane-arrow-btn:hover {
+    background-color: #007aff;
+    border-color: #007aff;
+    color: #ffffff;
+}
+
 .pane-arrange-bar {
     padding: 8px 12px;
     border-radius: 999px;

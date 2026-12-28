@@ -348,23 +348,45 @@ export function computeDropLayout(movingId, dropRect, others, bounds, gap = 14) 
     };
 }
 
-const CANONICAL_ORDER = ['calendar', 'worldClock', 'weather', 'vitals', 'media', 'notes', 'spotlight'];
+export const DEFAULT_WIDGET_ORDER = ['calendar', 'worldClock', 'weather', 'vitals', 'media', 'notes', 'spotlight'];
+
+/**
+ * Normalizes a saved order array so every visible id appears exactly once.
+ */
+export function normalizeWidgetOrder(order, visibleIds) {
+    const allowed = new Set(visibleIds);
+    const out = [];
+    if (Array.isArray(order)) {
+        for (const id of order) {
+            if (allowed.has(id) && !out.includes(id))
+                out.push(id);
+        }
+    }
+    for (const id of DEFAULT_WIDGET_ORDER) {
+        if (allowed.has(id) && !out.includes(id))
+            out.push(id);
+    }
+    for (const id of visibleIds) {
+        if (!out.includes(id))
+            out.push(id);
+    }
+    return out;
+}
 
 /**
  * One-click, 100% idempotent macOS bento-style packer!
  * Packs all visible widgets into clean, balanced, gap-aligned rows (556px cluster
- * width = 176 + 14 + 366). Clicking Tidy Up a second time moves ZERO pixels!
+ * width = 176 + 14 + 366). Respects custom `orderOverride` so mobile-style arrow
+ * moves automatically persist and reflow everything cleanly.
  */
-export function computeAutoSpacedLayout(entries, bounds, gap = 14) {
+export function computeAutoSpacedLayout(entries, bounds, gap = 14, orderOverride = null) {
     if (!entries || entries.length === 0)
         return {};
 
-    // Canonical order guarantees 100% determinism and 1-click idempotency
-    const rank = id => {
-        const idx = CANONICAL_ORDER.indexOf(id);
-        return idx >= 0 ? idx : 99;
-    };
-    const sorted = [...entries].sort((a, b) => rank(a.id) - rank(b.id) || String(a.id).localeCompare(String(b.id)));
+    const visibleIds = entries.map(e => e.id);
+    const effectiveOrder = normalizeWidgetOrder(orderOverride, visibleIds);
+    const rank = id => effectiveOrder.indexOf(id);
+    const sorted = [...entries].sort((a, b) => rank(a.id) - rank(b.id));
 
     const availW = Math.max(200, bounds.maxX - bounds.minX);
     const widestItem = Math.max(...sorted.map(e => e.width));
@@ -379,7 +401,6 @@ export function computeAutoSpacedLayout(entries, bounds, gap = 14) {
     let colMaxW = 0;
 
     for (const item of sorted) {
-        // cursorX already includes trailing `gap` when not at row start!
         const neededW = (cursorX - colStartX) + item.width;
         if (cursorX > colStartX && neededW > shelfWidth) {
             colMaxW = Math.max(colMaxW, cursorX - colStartX - gap);
@@ -388,7 +409,6 @@ export function computeAutoSpacedLayout(entries, bounds, gap = 14) {
             rowHeight = 0;
         }
 
-        // Start a new column only if the screen is too short vertically
         if (cursorY > bounds.minY && cursorY + item.height > bounds.maxY) {
             colStartX += Math.max(colMaxW, shelfWidth) + gap;
             cursorX = colStartX;
@@ -414,4 +434,80 @@ export function computeAutoSpacedLayout(entries, bounds, gap = 14) {
     }
 
     return result;
+}
+
+/**
+ * Computes mobile-style directional moves ('left' | 'right' | 'up' | 'down')
+ * using the actual rendered bento layout so up/down jump cleanly between rows
+ * and left/right step cleanly along the grid.
+ * Returns { order, positions, moved }.
+ */
+export function moveWidgetByDirection(entries, order, widgetId, direction, bounds, gap = 14) {
+    const visibleIds = entries.map(e => e.id);
+    const curOrder = normalizeWidgetOrder(order, visibleIds);
+    const curIdx = curOrder.indexOf(widgetId);
+    if (curIdx < 0 || curOrder.length <= 1) {
+        return {
+            order: curOrder,
+            positions: computeAutoSpacedLayout(entries, bounds, gap, curOrder),
+            moved: false,
+        };
+    }
+
+    const curLayout = computeAutoSpacedLayout(entries, bounds, gap, curOrder);
+    const byId = new Map(entries.map(e => [e.id, e]));
+    const me = byId.get(widgetId);
+    const mePos = curLayout[widgetId];
+    const meCx = mePos.x + me.width / 2;
+    const meCy = mePos.y + me.height / 2;
+
+    let targetIdx = curIdx;
+
+    if (direction === 'left') {
+        targetIdx = Math.max(0, curIdx - 1);
+    } else if (direction === 'right') {
+        targetIdx = Math.min(curOrder.length - 1, curIdx + 1);
+    } else if (direction === 'up' || direction === 'down') {
+        // Find the closest widget strictly in the row above/below
+        let bestId = null;
+        let bestScore = Infinity;
+        for (const otherId of curOrder) {
+            if (otherId === widgetId) continue;
+            const o = byId.get(otherId);
+            const oPos = curLayout[otherId];
+            const oCx = oPos.x + o.width / 2;
+            const oCy = oPos.y + o.height / 2;
+            const dy = direction === 'up' ? (meCy - oCy) : (oCy - meCy);
+            if (dy <= 40) continue; // Same row or opposite direction
+            const score = dy * 1.4 + Math.abs(meCx - oCx);
+            if (score < bestScore) {
+                bestScore = score;
+                bestId = otherId;
+            }
+        }
+        if (bestId !== null)
+            targetIdx = curOrder.indexOf(bestId);
+    }
+
+    if (targetIdx === curIdx) {
+        return { order: curOrder, positions: curLayout, moved: false };
+    }
+
+    const nextOrder = [...curOrder];
+    const [removed] = nextOrder.splice(curIdx, 1);
+    nextOrder.splice(targetIdx, 0, removed);
+
+    return {
+        order: nextOrder,
+        positions: computeAutoSpacedLayout(entries, bounds, gap, nextOrder),
+        moved: true,
+    };
+}
+
+export function getAvailableDirections(entries, order, widgetId, bounds, gap = 14) {
+    const dirs = { up: false, down: false, left: false, right: false };
+    for (const d of ['up', 'down', 'left', 'right']) {
+        dirs[d] = moveWidgetByDirection(entries, order, widgetId, d, bounds, gap).moved;
+    }
+    return dirs;
 }

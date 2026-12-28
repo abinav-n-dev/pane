@@ -77,6 +77,7 @@ export const GlassCard = GObject.registerClass({
         onDragSnap,
         onDragDrop,
         onDragCancel,
+        onMoveDirection,
         onAutoSpace,
         onToggleAdjust,
         onRefresh,
@@ -110,6 +111,7 @@ export const GlassCard = GObject.registerClass({
         this._onDragSnap = onDragSnap;
         this._onDragDrop = onDragDrop;
         this._onDragCancel = onDragCancel;
+        this._onMoveDirection = onMoveDirection;
         this._onAutoSpace = onAutoSpace;
         this._onToggleAdjust = onToggleAdjust;
         this._onRefresh = onRefresh;
@@ -136,6 +138,8 @@ export const GlassCard = GObject.registerClass({
         this._lastBackdropY = Math.round(y);
         this._pendingDragPos = null;
         this._dragTickId = 0;
+        this._entranceIdleId = 0;
+        this._arrowButtons = {};
 
         // 1. Soft Gaussian-feathered drop shadow with interior cutout (never darkens glass!)
         this._shadowArea = new St.DrawingArea({
@@ -189,6 +193,9 @@ export const GlassCard = GObject.registerClass({
         });
         this.add_child(this.bodyBox);
 
+        // 4b. Mobile-style directional arrow controls (shown cleanly in Arrange Mode)
+        this._buildArrowOverlay(width, height);
+
         // Sync blurred backdrop ONCE per integer coordinate change during animations
         this._posXId = this.connect('notify::x', () => this.updateBackdropOffset());
         this._posYId = this.connect('notify::y', () => this.updateBackdropOffset());
@@ -240,19 +247,88 @@ export const GlassCard = GObject.registerClass({
         this._shadowArea?.queue_repaint();
     }
 
+    _buildArrowOverlay(width, height) {
+        this._arrowOverlay = new St.Widget({
+            x: 0,
+            y: 0,
+            width,
+            height,
+            reactive: false,
+            visible: false,
+        });
+
+        const defs = [
+            { dir: 'up', icon: 'go-up-symbolic' },
+            { dir: 'down', icon: 'go-down-symbolic' },
+            { dir: 'left', icon: 'go-previous-symbolic' },
+            { dir: 'right', icon: 'go-next-symbolic' },
+        ];
+
+        for (const { dir, icon } of defs) {
+            const btn = new St.Button({
+                style_class: 'pane-arrow-btn',
+                reactive: true,
+                can_focus: false,
+                width: 24,
+                height: 24,
+                child: new St.Icon({
+                    icon_name: icon,
+                    icon_size: 13,
+                }),
+            });
+            btn.connect('clicked', () => {
+                if (!this._destroyed && btn.reactive)
+                    this._onMoveDirection?.(this._widgetId, dir);
+            });
+            this._arrowButtons[dir] = btn;
+            this._arrowOverlay.add_child(btn);
+        }
+
+        this._layoutArrowButtons(width, height);
+        this.add_child(this._arrowOverlay);
+    }
+
+    _layoutArrowButtons(width, height) {
+        const size = 24;
+        const pad = 6;
+        const cx = Math.round((width - size) / 2);
+        const cy = Math.round((height - size) / 2);
+        this._arrowButtons.up?.set_position(cx, pad);
+        this._arrowButtons.down?.set_position(cx, Math.max(pad, height - size - pad));
+        this._arrowButtons.left?.set_position(pad, cy);
+        this._arrowButtons.right?.set_position(Math.max(pad, width - size - pad), cy);
+    }
+
+    syncArrowAvailability(dirs) {
+        for (const dir of ['up', 'down', 'left', 'right']) {
+            const btn = this._arrowButtons[dir];
+            if (!btn) continue;
+            const enabled = Boolean(dirs?.[dir]);
+            btn.reactive = enabled;
+            btn.opacity = enabled ? 255 : 64;
+        }
+    }
+
     animateEntrance() {
         if (this._destroyed)
             return;
-        this.remove_all_transitions();
         this.opacity = 0;
-        this.scale_x = 0.92;
-        this.scale_y = 0.92;
-        this.ease({
-            opacity: 255,
-            scale_x: 1.0,
-            scale_y: 1.0,
-            duration: 240,
-            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+        if (this._entranceIdleId) {
+            GLib.source_remove(this._entranceIdleId);
+            this._entranceIdleId = 0;
+        }
+        // Defer one idle tick so stage allocation completes before easing (no stage-view warnings)
+        this._entranceIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._entranceIdleId = 0;
+            if (this._destroyed)
+                return GLib.SOURCE_REMOVE;
+            this.remove_all_transitions();
+            this.ease({
+                opacity: 255,
+                duration: 260,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+            });
+            return GLib.SOURCE_REMOVE;
         });
     }
 
@@ -616,6 +692,12 @@ export const GlassCard = GObject.registerClass({
 
         this._shadowArea?.queue_repaint();
         this._rimArea?.queue_repaint();
+        if (this._arrowOverlay) {
+            const arranging = this._settings.get_boolean('adjust-mode');
+            this._arrowOverlay.visible = arranging;
+            if (arranging)
+                this.set_child_above_sibling(this._arrowOverlay, null);
+        }
         this.queue_redraw();
         this._syncMenuState();
     }
@@ -637,6 +719,10 @@ export const GlassCard = GObject.registerClass({
         this._glassContainer.set_size(rw, rh);
         this._rimArea.set_size(rw, rh);
         this.bodyBox.set_size(rw, rh);
+        if (this._arrowOverlay) {
+            this._arrowOverlay.set_size(rw, rh);
+            this._layoutArrowButtons(rw, rh);
+        }
         this._backdropManager.updateSlice(this._slice, rx, ry, rw, rh);
         this._lastBackdropX = rx;
         this._lastBackdropY = ry;
@@ -692,6 +778,14 @@ export const GlassCard = GObject.registerClass({
         const target = event.get_source?.() ?? null;
         if (target && isEditableTextActor(target))
             return Clutter.EVENT_PROPAGATE;
+
+        // Let the mobile-style ▲ ▼ ◄ ► arrow buttons receive clean direct clicks without starting a drag!
+        let cur = target;
+        while (cur && cur !== this) {
+            if (cur.has_style_class_name?.('pane-arrow-btn'))
+                return Clutter.EVENT_PROPAGATE;
+            cur = cur.get_parent?.() ?? null;
+        }
 
         const isAdjusting = this._settings.get_boolean('adjust-mode');
         if (this._settings.get_boolean('positions-locked') && !isAdjusting)
@@ -848,8 +942,13 @@ export const GlassCard = GObject.registerClass({
         if (this._destroyed)
             return;
         this._destroyed = true;
+        if (this._entranceIdleId) {
+            GLib.source_remove(this._entranceIdleId);
+            this._entranceIdleId = 0;
+        }
         this._endDragCapture();
         this.remove_all_transitions();
+        this._arrowButtons = {};
         for (const idKey of ['_cardCaptureId', '_unmapId', '_posXId', '_posYId']) {
             if (this[idKey]) {
                 try {
