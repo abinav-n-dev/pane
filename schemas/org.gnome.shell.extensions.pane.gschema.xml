@@ -14,6 +14,10 @@
       <range min="0" max="60"/>
       <summary>Backdrop blur radius</summary>
     </key>
+    <key name="sync-blur-my-shell" type="b">
+      <default>false</default>
+      <summary>Sync glass blur radius with Blur my Shell when installed</summary>
+    </key>
     <key name="glass-opacity" type="d">
       <default>0.18</default>
       <range min="0.02" max="0.80"/>

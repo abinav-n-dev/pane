@@ -5,6 +5,7 @@ import GioUnix from 'gi://GioUnix';
 import Gtk from 'gi://Gtk';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
+import { BMS_SCHEMA, loadBlurMyShellSettings } from './src/blurMyShell.js';
 import { WORLD_TIMEZONES } from './src/prefs/timezones.js';
 import {
     detectCurrentLocation,
@@ -151,6 +152,18 @@ export default class PanePrefs extends ExtensionPreferences {
             title: 'Fine-Tune Glass',
             subtitle: 'Blur, tint, corner roundness, and edge glow',
         });
+
+        const bmsSettings = loadBlurMyShellSettings();
+        const bmsRow = new Adw.SwitchRow({
+            title: 'Match Blur my Shell',
+            subtitle: bmsSettings
+                ? `Detected (${BMS_SCHEMA}) · currently sigma ${bmsSettings.get_int('sigma')}`
+                : 'Install Blur my Shell to sync blur strength automatically',
+            sensitive: Boolean(bmsSettings),
+        });
+        settings.bind('sync-blur-my-shell', bmsRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        advanced.add_row(bmsRow);
+
         advanced.add_row(makeScaleRow('Backdrop Blur', 'Blur strength behind glass cards', settings, 'blur-radius', 0, 60, 1, 0));
         advanced.add_row(makeScaleRow('Tint Opacity', 'How solid the glass tint looks', settings, 'glass-opacity', 0.02, 0.75, 0.02, 2));
         advanced.add_row(makeColorRow('Custom Tint Color', 'Used with the Custom Tint style', settings, 'glass-tint-color'));

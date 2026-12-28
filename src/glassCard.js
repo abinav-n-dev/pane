@@ -578,6 +578,10 @@ export const GlassCard = GObject.registerClass({
         }
     }
 
+    releaseGlassTarget() {
+        this._glassEffect?.releaseTarget?.();
+    }
+
     syncGlassAppearance(prefersDarkOverride = null) {
         if (this._destroyed)
             return;

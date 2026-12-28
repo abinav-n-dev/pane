@@ -7,6 +7,7 @@ import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { BackdropManager } from './src/backdropManager.js';
+import { BlurMyShellBridge } from './src/blurMyShell.js';
 import { GlassCard } from './src/glassCard.js';
 import {
     computeAutoSpacedLayout,
@@ -82,10 +83,11 @@ export default class PaneExtension extends Extension {
         this._desktopParent.add_child(this._layer);
         this._ensureLayerOrder();
 
+        this._bmsBridge = new BlurMyShellBridge(() => this._syncBlurRadius());
         this._backdropManager = new BackdropManager(
             this._layer,
             this._settings.get_int('monitor-index'),
-            this._settings.get_int('blur-radius')
+            this._getEffectiveBlurRadius()
         );
 
         this._snapOverlay = new SnapOverlay(this._layer, this._settings);
@@ -153,6 +155,21 @@ export default class PaneExtension extends Extension {
         } finally {
             this._restacking = false;
         }
+    }
+
+    _getEffectiveBlurRadius() {
+        if (this._settings?.get_boolean('sync-blur-my-shell') && this._bmsBridge?.available) {
+            const sigma = this._bmsBridge.sigma;
+            if (typeof sigma === 'number')
+                return sigma;
+        }
+        return this._settings?.get_int('blur-radius') ?? 24;
+    }
+
+    _syncBlurRadius() {
+        const radius = this._getEffectiveBlurRadius();
+        this._backdropManager?.setBlurRadius(radius);
+        this._syncGlassAll(false);
     }
 
     _getTargetMonitor() {
@@ -687,10 +704,8 @@ export default class PaneExtension extends Extension {
             bind(key, () => this._syncGlassAll(key === 'glass-preset'));
         }
 
-        bind('blur-radius', () => {
-            this._backdropManager?.setBlurRadius(this._settings.get_int('blur-radius'));
-            this._syncGlassAll(false);
-        });
+        bind('blur-radius', () => this._syncBlurRadius());
+        bind('sync-blur-my-shell', () => this._syncBlurRadius());
 
         bind('show-in-overview', () => this._syncOverviewVisibility(true));
 
@@ -781,6 +796,8 @@ export default class PaneExtension extends Extension {
             Main.layoutManager.connect('monitors-changed', () => {
                 this._syncLayerToMonitor();
                 this._ensureLayerOrder();
+                for (const card of this._cards.values())
+                    card.releaseGlassTarget?.();
                 this._backdropManager?.setMonitor(this._settings.get_int('monitor-index'));
                 this._buildAllWidgets();
             }),
@@ -847,6 +864,11 @@ export default class PaneExtension extends Extension {
         if (this._snapOverlay) {
             this._snapOverlay.destroy();
             this._snapOverlay = null;
+        }
+
+        if (this._bmsBridge) {
+            this._bmsBridge.destroy();
+            this._bmsBridge = null;
         }
 
         if (this._backdropManager) {
