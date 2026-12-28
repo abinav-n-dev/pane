@@ -18,6 +18,7 @@ import {
     getAvailableDirections,
     moveWidgetByDirection,
     normalizeWidgetOrder,
+    rectsOverlap,
     resolveAllOverlaps,
 } from './src/snapEngine.js';
 import { SnapOverlay } from './src/snapOverlay.js';
@@ -545,13 +546,20 @@ export default class PaneExtension extends Extension {
         if (shouldShow && !existingCard) {
             const geo = defaults[def.id];
             const placed = this._getOtherRects(null);
-            // Smart placement: find the cleanest free slot near existing widgets!
+            // Smart placement: pick the cleanest open slot; if scattered widgets leave
+            // no room on a compact screen, reflow cleanly into the bento grid so it never overlaps!
             const slot = findBestSlot({ width: geo.width, height: geo.height }, placed, bounds, gap, null);
+            const candidate = { x: slot.x, y: slot.y, width: geo.width, height: geo.height };
+            const collides = placed.some(p => rectsOverlap(candidate, p, 0));
+
             const saved = this._loadSavedPositions();
             saved[def.id] = { x: slot.x, y: slot.y };
             this._settings.set_string('widget-positions', JSON.stringify(saved));
             this._mountSingleWidget(def, geo, slot.x, slot.y, true);
-            this._syncArrowStates();
+            if (collides)
+                this._autoSpaceWidgets(true);
+            else
+                this._syncArrowStates();
         } else if (!shouldShow && existingCard) {
             const widget = this._widgets.get(def.id);
             this._widgets.delete(def.id);

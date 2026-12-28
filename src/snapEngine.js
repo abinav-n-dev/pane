@@ -342,6 +342,28 @@ export function computeDropLayout(movingId, dropRect, others, bounds, gap = 14) 
         }
     }
 
+    // Extreme-tight-screen safety net (e.g. 1024x600 with wide cards): if a drop
+    // left any overlap after pushing, pack cleanly into the bento grid!
+    let hasOverlap = false;
+    for (let i = 0; i < placed.length && !hasOverlap; i++) {
+        for (let j = i + 1; j < placed.length; j++) {
+            if (rectsOverlap(placed[i], placed[j], 0)) {
+                hasOverlap = true;
+                break;
+            }
+        }
+    }
+    if (hasOverlap) {
+        const packed = computeAutoSpacedLayout(placed, bounds, gap, placed.map(p => p.id));
+        const nextDisplaced = {};
+        for (const o of others) {
+            const p = packed[o.id];
+            if (p && (p.x !== Math.round(o.x) || p.y !== Math.round(o.y)))
+                nextDisplaced[o.id] = p;
+        }
+        return { moving: packed[movingId], displaced: nextDisplaced };
+    }
+
     return {
         moving: { x: movingClamped.x, y: movingClamped.y },
         displaced,
